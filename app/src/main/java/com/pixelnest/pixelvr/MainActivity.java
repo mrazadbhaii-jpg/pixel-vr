@@ -183,7 +183,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    // curved vignette = 3D depth feel
    p.setShader(new RadialGradient(W/2f,H/2f,Math.max(W,H)*0.72f,0x00000000,0x66000000,Shader.TileMode.CLAMP));
    c.drawRect(0,0,W,H,p);p.setShader(null);
-   topBar(c,W,H);
+   if(panel!=0)topBar(c,W,H);
    if(!camGranted)btn(c,W/2-240,H-150,480,64,"camperm","CAMERA ALLOW KORUN");
    else text(c,camMsg,W/2,H-26,22,0xDDFFFFFF,true);
    if(panel==0)home(c,W,H);else if(panel==1)calcPanel(c,W,H);else if(panel==2)keyboard(c,W,H,false);
@@ -246,47 +246,78 @@ public class MainActivity extends Activity implements SensorEventListener{
    else{p.setColor(col);c.drawRoundRect(new RectF(x,y,x+w,y+h),20,20,p);}
    text(c,label,x+w/2,y+h-16,Math.min(26,w/6f),Color.WHITE,true);}
   void home(Canvas c,int W,int H){
-   float top=140,ph=Math.min(640,H-290),gap=30;
-   float totalW=Math.min(W*0.84f,1980)*depth/0.72f;
-   float lw=(totalW-gap*2)*0.28f,cw=(totalW-gap*2)*0.44f,rw=(totalW-gap*2)*0.28f;
-   float lx=(W-totalW)/2+worldX(),cx=lx+lw+gap,rx=cx+cw+gap,y=top+worldY();
-   // floor + table (virtual room feel)
-   if(!passthrough){p.setColor(0x55242A3D);c.drawOval(new RectF(W*0.08f,H-190,W*0.92f,H-30),p);
-    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor(0x884FC3F7);
-    c.drawArc(new RectF(W*0.14f,H-170,W*0.86f,H-10),15,150,false,p);p.setStyle(Paint.Style.FILL);
-    p.setColor(0xCC2A3048);c.drawOval(new RectF(W/2-190,H-168,W/2+190,H-108),p);}
-   // LEFT Featured Games
-   panelCard(c,lx,y+44,lw,ph-88,-1);
-   text(c,"Featured Games",lx+28,y+82,32,Color.WHITE,false);
-   text(c,"See All →",lx+lw-28,y+82,24,0xFFB0BEC5,true);
-   float tw=(lw-56-24)/3,th=ph-230;
-   tile(c,lx+28,y+112,tw,th,"game","Horizon Worlds",0xFF283593,2);
-   tile(c,lx+28+tw+12,y+112,tw,th,"game","Gorilla Tag",0xFF37474F,0);
-   tile(c,lx+28+(tw+12)*2,y+112,tw,th,"game","Population ONE",0xFF6A1B9A,3);
-   btn(c,lx+28,y+ph-92,lw-56,52,"navgames","All Games");
-   // CENTER Beat Saber
+   // Mockup layout: left Quick Launch | center hero+Continue Playing | right Store Picks, far & clear
+   float gap=26,totalW=Math.min(W*0.90f,2120)*depth/0.72f;
+   float lw=(totalW-gap*2)*0.205f,cw=(totalW-gap*2)*0.59f,rw=(totalW-gap*2)*0.205f;
+   float lx=(W-totalW)/2+worldX(),cx=lx+lw+gap,rx=cx+cw+gap;
+   float y=86+worldY(),ph=H-190;
+   // LEFT Quick Launch (angled/curved away)
+   panelCard(c,lx,y+18,lw,ph-36,-1);
+   p.setColor(0xFF37474F);c.drawCircle(lx+52,y+78,30,p);text(c,"A",lx+52,y+90,34,Color.WHITE,true);
+   text(c,"Quick Launch",lx+28,y+150,30,Color.WHITE,false);
+   String[][]ql={{"navgames","🎮  Games"},{"navapps","▦  Apps"},{"cinema","▶  Media"},{"browser","◎  Browser"}};
+   for(int i=0;i<4;i++){float ry=y+178+i*92;
+    p.setColor(0x33FFFFFF);c.drawRoundRect(new RectF(lx+22,ry,lx+lw-22,ry+76),20,20,p);
+    btns.add(new Btn(lx+22,ry,lw-44,76,ql[i][0],""));
+    text(c,ql[i][1],lx+44,ry+50,30,Color.WHITE,false);text(c,"›",lx+lw-48,ry+50,34,0xFFB0BEC5,true);}
+   text(c,"Friends",lx+28,y+178+4*92+34,28,Color.WHITE,false);
+   text(c,"See All ›",lx+lw-28,y+178+4*92+34,22,0xFFB0BEC5,true);
+   String[][]fr={{"Maya","In Horizon"},{"Jordan","In Beat Saber"},{"Sam","Away"}};
+   for(int i=0;i<3;i++){float ry=y+178+4*92+58+i*86;if(ry+70>y+ph-30)break;
+    p.setColor(new int[]{0xFF8E24AA,0xFF1565C0,0xFF2E7D32}[i]);c.drawCircle(lx+56,ry+32,28,p);
+    p.setColor(0xFF00E676);c.drawCircle(lx+76,ry+54,8,p);
+    text(c,fr[i][0],lx+100,ry+30,28,Color.WHITE,false);
+    text(c,fr[i][1],lx+100,ry+60,21,0xFF69F0AE,false);
+    text(c,"+",lx+lw-44,ry+44,32,0xFFB0BEC5,true);}
+   // CENTER big panel
    panelCard(c,cx,y,cw,ph,0);
-   c.save();Path cp=new Path();cp.addRoundRect(new RectF(cx+8,y+8,cx+cw-8,y+ph-8),26,26,Path.Direction.CW);c.clipPath(cp);
-   if(envImgs[3]!=null)c.drawBitmap(envImgs[3],null,new RectF(cx,y,cx+cw,y+ph),p);
-   p.setColor(0xAA0A0E2A);c.drawRect(cx,y,cx+cw,y+ph,p);
-   p.setStrokeWidth(10);p.setStyle(Paint.Style.STROKE);
-   p.setColor(0xFFFF1744);c.drawLine(cx+cw*0.22f,y+ph*0.18f,cx+cw*0.38f,y+ph*0.52f,p);
-   p.setColor(0xFF00E5FF);c.drawLine(cx+cw*0.82f,y+ph*0.20f,cx+cw*0.66f,y+ph*0.52f,p);
-   p.setStyle(Paint.Style.FILL);c.restore();
-   text(c,"BEAT",cx+cw/2,y+ph*0.42f,64,0xFFFF5A76,true);
-   text(c,"SABER",cx+cw/2,y+ph*0.42f+66,64,0xFF4DD0E1,true);
-   btn(c,cx+cw/2-120,y+ph-118,240,60,"game","▶  Play");
-   text(c,"● ○ ○ ○",cx+cw/2,y+ph-28,22,Color.WHITE,true);
-   // RIGHT Apps
-   panelCard(c,rx,y+44,rw,ph-88,1);
-   text(c,"▦ Apps",rx+28,y+82,32,Color.WHITE,false);
-   text(c,"See All →",rx+rw-28,y+82,24,0xFFB0BEC5,true);
-   String[][]apps={{"youtube","▶ YouTube","0xFFFF0000"},{"netflix","N Netflix","0xFFB71C1C"},{"spotify","♫ Spotify","0xFF1DB954"},
-    {"browser","◎ Browser","0xFF1565C0"},{"notes","▤ Files","0xFF42A5F5"},{"navsettings","⚙ Settings","0xFF455A64"}};
-   float aw=(rw-56-24)/3,ah=(ph-250)/2;
-   for(int i=0;i<6;i++){int col=Integer.parseUnsignedInt(apps[i][2].substring(2),16);
-    tile(c,rx+28+(i%3)*(aw+12),y+112+(i/3)*(ah+16),aw,ah,apps[i][0],apps[i][1],col,-1);}
-   btn(c,rx+28,y+ph-92,rw-56,52,"navapps","All Apps");}
+   // nav pill inside center (mockup)
+   float navY=y+22,navH=62;
+   p.setColor(0x66000000);c.drawRoundRect(new RectF(cx+26,navY,cx+cw-26,navY+navH),navH/2,navH/2,p);
+   String[][]nav={{"navhome","⌂ Home"},{"navgames","🎮 Games"},{"navapps","▦ Apps"},{"navlibrary","▤ Library"},{"navstore","🛍 Store"},{"navsettings","⚙ Settings"}};
+   float nw=(cw-52)/6;
+   for(int i=0;i<6;i++){float nx=cx+26+i*nw;
+    if(navSel==i){p.setColor(Color.WHITE);c.drawRoundRect(new RectF(nx+6,navY+7,nx+nw-6,navY+navH-7),26,26,p);}
+    btns.add(new Btn(nx,navY,nw,navH,nav[i][0],""));
+    text(c,nav[i][1],nx+nw/2,navY+navH/2+11,Math.min(27,nw/6.4f),navSel==i?Color.BLACK:Color.WHITE,true);}
+   // hero
+   float hy=navY+navH+20,hh=ph*0.46f;
+   c.save();Path hp2=new Path();hp2.addRoundRect(new RectF(cx+26,hy,cx+cw-26,hy+hh),24,24,Path.Direction.CW);c.clipPath(hp2);
+   if(envImgs[2]!=null)c.drawBitmap(envImgs[2],null,new RectF(cx+26,hy,cx+cw-26,hy+hh),p);
+   p.setColor(0x55000000);c.drawRect(cx+26,hy,cx+cw-26,hy+hh,p);c.restore();
+   text(c,new SimpleDateFormat("EEEE, MMM d",Locale.ENGLISH).format(new Date()),cx+52,hy+48,25,0xDDFFFFFF,false);
+   int hr=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+   text(c,(hr<12?"Good morning":hr<18?"Good afternoon":"Good evening")+", AZAD",cx+52,hy+102,50,Color.WHITE,false);
+   text(c,"Pick up where you left off.",cx+52,hy+142,27,0xDDFFFFFF,false);
+   text(c,"PIXEL VR WORLD",cx+52,hy+hh-118,42,Color.WHITE,false);
+   text(c,"Continue your adventure",cx+52,hy+hh-80,26,0xDDFFFFFF,false);
+   p.setColor(Color.WHITE);c.drawRoundRect(new RectF(cx+52,hy+hh-64,cx+222,hy+hh-10),27,27,p);
+   btns.add(new Btn(cx+52,hy+hh-64,170,54,"game",""));
+   text(c,"▶  Play",cx+137,hy+hh-28,30,Color.BLACK,true);
+   p.setColor(0x88FFFFFF);c.drawRoundRect(new RectF(cx+250,hy+hh-24,cx+cw-52,hy+hh-18),3,3,p);
+   p.setColor(Color.WHITE);c.drawRoundRect(new RectF(cx+250,hy+hh-24,cx+250+(cw-302)*0.35f,hy+hh-18),3,3,p);
+   // Continue Playing row
+   float cy2=hy+hh+52;
+   text(c,"Continue Playing",cx+40,cy2,32,Color.WHITE,false);
+   text(c,"See All ›",cx+cw-40,cy2,24,0xFFB0BEC5,true);
+   String[][]cp={{"game","Beat Saber","Rhythm • 2h ago"},{"game","Thrill Boxing","Boxing • Yesterday"},{"cinema","Real VR Fishing","Fishing • 3d ago"},{"browser","Horizon Worlds","Social • Last week"}};
+   float tw=(cw-80-54)/4,th=Math.max(120,y+ph-cy2-118);
+   for(int i=0;i<4;i++){float tx=cx+40+i*(tw+18);
+    tile(c,tx,cy2+22,tw,th,cp[i][0],"",0xFF1E2A38,new int[]{3,4,1,2}[i]);
+    text(c,cp[i][1],tx,cy2+22+th+34,25,Color.WHITE,false);
+    text(c,cp[i][2],tx,cy2+22+th+64,20,0xFF90A4AE,false);}
+   // RIGHT Store Picks (angled/curved away)
+   panelCard(c,rx,y+18,rw,ph-36,1);
+   text(c,"≋  "+new SimpleDateFormat("h:mm",Locale.ENGLISH).format(new Date()),rx+rw-28,y+66,26,Color.WHITE,true);
+   text(c,"Store Picks",rx+28,y+128,30,Color.WHITE,false);
+   text(c,"More ›",rx+rw-28,y+128,22,0xFFB0BEC5,true);
+   float cardH=(ph-330)/3;
+   String[][]sp={{"game","Population: ONE","Battle Royale • Free"},{"game","I Expect You To Die 3","Escape • $14.99"},{"navstore","Dead by Daylight VR","Upcoming • May 20"}};
+   for(int i=0;i<3;i++){float ry=y+150+i*(cardH+52);if(i==2)text(c,"Upcoming",rx+28,ry-16,26,Color.WHITE,false);
+    tile(c,rx+24,ry,rw-48,cardH,sp[i][0],"",0xFF1E2A38,new int[]{0,3,4}[i]);
+    text(c,sp[i][1],rx+28,ry+cardH+34,24,Color.WHITE,false);
+    text(c,sp[i][2],rx+28,ry+cardH+62,20,0xFF90A4AE,false);}
+  }
   void appsPanel(Canvas c,int W,int H){float pw=Math.min(1200,W-160),ph=Math.min(540,H-280),x=(W-pw)/2+worldX(),y=160+worldY();
    panelCard(c,x,y,pw,ph,0);text(c,"Apps",x+40,y+64,40,Color.WHITE,false);
    String[][]a={{"browser","◎ Browser"},{"youtube","▶ YouTube"},{"netflix","N Netflix"},{"spotify","♫ Spotify"},{"calc","Calculator"},{"notes","Notes"},{"search","Search"},{"cinema","Cinema"},{"game","Beat Slice"},{"navsettings","Settings"}};

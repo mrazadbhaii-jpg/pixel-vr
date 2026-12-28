@@ -4,43 +4,55 @@ import android.graphics.*;import android.hardware.Sensor;import android.hardware
 import android.view.*;import android.webkit.*;import java.text.SimpleDateFormat;import java.util.*;
 @SuppressWarnings("deprecation")
 public class MainActivity extends Activity implements SensorEventListener{
- VrView vr;android.hardware.Camera cam;SurfaceView preview;SensorManager sm;Sensor gyro;
+ VrView vr;android.hardware.Camera cam;SurfaceView preview;SensorManager sm;Sensor gyro;boolean surfaceReady=false,useFront=false;
  protected void onCreate(Bundle b){super.onCreate(b);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-  FrameLayout root=new FrameLayout(this);vr=new VrView(this);root.addView(vr);
-  preview=new SurfaceView(this);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(220,300,Gravity.TOP|Gravity.END);
-  lp.setMargins(0,18,18,0);preview.setLayoutParams(lp);preview.setAlpha(0.92f);root.addView(preview);
+  FrameLayout root=new FrameLayout(this);
+  preview=new SurfaceView(this);preview.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));root.addView(preview);
+  preview.getHolder().addCallback(new SurfaceHolder.Callback(){
+   public void surfaceCreated(SurfaceHolder h){surfaceReady=true;if(vr!=null&&vr.camGranted)startCamera();}
+   public void surfaceChanged(SurfaceHolder h,int f,int w,int hh){surfaceReady=true;if(vr!=null&&vr.camGranted&&cam==null)startCamera();}
+   public void surfaceDestroyed(SurfaceHolder h){surfaceReady=false;releaseCamera();}});
+  vr=new VrView(this);vr.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));root.addView(vr);
   setContentView(root);
   sm=(SensorManager)getSystemService(SENSOR_SERVICE);if(sm!=null)gyro=sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
   vr.postDelayed(()->askCamera(),500);
  }
  void askCamera(){if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){vr.camMsg="Camera permission: ALLOW chap din";requestPermissions(new String[]{Manifest.permission.CAMERA},7);}else{vr.camGranted=true;startCamera();}}
  public void onRequestPermissionsResult(int r,String[]p,int[]g){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED){vr.camGranted=true;vr.camMsg="Camera ON - haat dekhan";startCamera();}else vr.camMsg="Permission na dile haat tracking hobe na - ALLOW button chap din";}
- void startCamera(){try{int id=0;for(int i=0;i<android.hardware.Camera.getNumberOfCameras();i++){android.hardware.Camera.CameraInfo ci=new android.hardware.Camera.CameraInfo();android.hardware.Camera.getCameraInfo(i,ci);if(ci.facing==android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT)id=i;}
-  cam=android.hardware.Camera.open(id);android.hardware.Camera.Parameters pr=cam.getParameters();android.hardware.Camera.Size best=null;
-  for(android.hardware.Camera.Size s:pr.getSupportedPreviewSizes())if(s.width<=480&&(best==null||s.width>best.width))best=s;
-  if(best!=null)pr.setPreviewSize(best.width,best.height);
-  try{if(pr.isAutoExposureLockSupported())pr.setAutoExposureLock(false);
-   int maxEc=pr.getMaxExposureCompensation();if(maxEc>0)pr.setExposureCompensation(Math.min(maxEc,2));
-   java.util.List<String>modes=pr.getSupportedSceneModes();if(modes!=null&&modes.contains(android.hardware.Camera.Parameters.SCENE_MODE_NIGHT))pr.setSceneMode(android.hardware.Camera.Parameters.SCENE_MODE_NIGHT);
-   java.util.List<int[]>fps=pr.getSupportedPreviewFpsRange();if(fps!=null&&!fps.isEmpty())pr.setPreviewFpsRange(fps.get(0)[0],fps.get(0)[1]);
-  }catch(Exception ignored){}
-  cam.setParameters(pr);cam.setDisplayOrientation(90);
-  preview.getHolder().addCallback(new SurfaceHolder.Callback(){
-   public void surfaceCreated(SurfaceHolder h){try{if(cam!=null){cam.setPreviewDisplay(h);cam.setPreviewCallback((data,c)->vr.analyze(data,c.getParameters().getPreviewSize()));cam.startPreview();}}catch(Exception e){}}
-   public void surfaceChanged(SurfaceHolder h,int f,int w,int hh){}
-   public void surfaceDestroyed(SurfaceHolder h){try{if(cam!=null)cam.stopPreview();}catch(Exception e){}}});
- }catch(Exception e){vr.camMsg="Camera off - touch mode";}}
+ void releaseCamera(){try{if(cam!=null){cam.setPreviewCallback(null);try{cam.stopPreview();}catch(Exception ignored){}cam.release();}}catch(Exception ignored){}cam=null;}
+ synchronized void startCamera(){if(cam!=null||!surfaceReady)return;
+  try{int id=-1,fallback=0;
+   for(int i=0;i<android.hardware.Camera.getNumberOfCameras();i++){android.hardware.Camera.CameraInfo ci=new android.hardware.Camera.CameraInfo();android.hardware.Camera.getCameraInfo(i,ci);
+    int want=useFront?android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT:android.hardware.Camera.CameraInfo.CAMERA_FACING_BACK;
+    if(ci.facing==want)id=i;}
+   if(id<0)id=fallback;
+   cam=android.hardware.Camera.open(id);
+   android.hardware.Camera.Parameters pr=cam.getParameters();android.hardware.Camera.Size best=null;
+   for(android.hardware.Camera.Size sz:pr.getSupportedPreviewSizes())if(sz.width<=640&&sz.width>=320&&(best==null||sz.width>best.width))best=sz;
+   if(best==null)for(android.hardware.Camera.Size sz:pr.getSupportedPreviewSizes())if(best==null||sz.width<best.width)best=sz;
+   if(best!=null)pr.setPreviewSize(best.width,best.height);
+   try{java.util.List<String>fm=pr.getSupportedFocusModes();if(fm!=null&&fm.contains(android.hardware.Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO))pr.setFocusMode(android.hardware.Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO);}catch(Exception ignored){}
+   try{int maxEc=pr.getMaxExposureCompensation();if(maxEc>0)pr.setExposureCompensation(Math.min(maxEc,2));}catch(Exception ignored){}
+   cam.setParameters(pr);
+   android.hardware.Camera.CameraInfo info=new android.hardware.Camera.CameraInfo();android.hardware.Camera.getCameraInfo(id,info);
+   int rot=getWindowManager().getDefaultDisplay().getRotation();int deg=rot==Surface.ROTATION_90?90:rot==Surface.ROTATION_180?180:rot==Surface.ROTATION_270?270:0;
+   int orient=useFront?(info.orientation+deg)%360:(info.orientation-deg+360)%360;
+   cam.setDisplayOrientation(orient);
+   cam.setPreviewDisplay(preview.getHolder());
+   cam.setPreviewCallback((data,c)->{try{vr.analyze(data,c.getParameters().getPreviewSize());}catch(Exception ignored){}});
+   cam.startPreview();vr.camMsg=(useFront?"Front":"Back")+" camera ON - baire haat dekhan, button-e dhore rakhun = tap";
+  }catch(Exception e){releaseCamera();vr.camMsg="Camera start holo na - CAM button chap din / touch mode";}}
  // browser tabs (real WebView, drawn into floating window)
  java.util.ArrayList<WebView>tabs=new java.util.ArrayList<>();java.util.ArrayList<String>tabTitles=new java.util.ArrayList<>();int activeTab=0;Bitmap webBmp=null;long webBmpAt=0;
  WebView makeTab(String url,String title){WebView w=new WebView(this);w.setLayerType(View.LAYER_TYPE_SOFTWARE,null);WebSettings ws=w.getSettings();ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(true);ws.setLoadWithOverviewMode(true);ws.setUseWideViewPort(true);ws.setBuiltInZoomControls(true);ws.setDisplayZoomControls(false);w.setWebViewClient(new WebViewClient());w.measure(View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(560,View.MeasureSpec.EXACTLY));w.layout(0,0,1000,560);w.loadUrl(url);tabs.add(w);tabTitles.add(title);activeTab=tabs.size()-1;webBmp=null;return w;}
- void ensureTabs(){if(tabs.isEmpty()){makeTab("https://www.google.com","Google");makeTab("https://www.youtube.com","YouTube");makeTab("https://en.wikipedia.org","Wikipedia");activeTab=0;}}
- Bitmap webBitmap(){long now=System.currentTimeMillis();if(webBmp==null||now-webBmpAt>600){if(webBmp==null)webBmp=Bitmap.createBitmap(1000,560,Bitmap.Config.ARGB_8888);Canvas cv=new Canvas(webBmp);cv.drawColor(Color.WHITE);if(activeTab<tabs.size())tabs.get(activeTab).draw(cv);webBmpAt=now;}return webBmp;}
+ void ensureTabs(){if(tabs.isEmpty()){makeTab("https://www.google.com","Google");activeTab=0;}}
+ Bitmap webBitmap(){try{long now=System.currentTimeMillis();if(webBmp==null||now-webBmpAt>600){if(webBmp==null)webBmp=Bitmap.createBitmap(1000,560,Bitmap.Config.ARGB_8888);Canvas cv=new Canvas(webBmp);cv.drawColor(Color.WHITE);if(activeTab<tabs.size())tabs.get(activeTab).draw(cv);webBmpAt=now;}}catch(Exception ignored){}return webBmp;}
  void webTap(float fx,float fy){if(activeTab>=tabs.size())return;WebView w=tabs.get(activeTab);long t=android.os.SystemClock.uptimeMillis();float x=fx*1000,y=fy*560;w.dispatchTouchEvent(MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,x,y,0));w.dispatchTouchEvent(MotionEvent.obtain(t,t+60,MotionEvent.ACTION_UP,x,y,0));webBmpAt=0;}
- protected void onResume(){super.onResume();if(sm!=null&&gyro!=null)sm.registerListener(this,gyro,SensorManager.SENSOR_DELAY_GAME);vr.running=true;vr.post(()->vr.loop());if(vr.camGranted&&cam!=null){try{cam.startPreview();}catch(Exception ignored){}}}
- protected void onPause(){super.onPause();try{if(cam!=null)cam.stopPreview();}catch(Exception ignored){}if(sm!=null)sm.unregisterListener(this);vr.running=false;
+ protected void onResume(){super.onResume();if(sm!=null&&gyro!=null)sm.registerListener(this,gyro,SensorManager.SENSOR_DELAY_GAME);vr.running=true;vr.post(()->vr.loop());if(vr.camGranted)startCamera();}
+ protected void onPause(){super.onPause();releaseCamera();if(sm!=null)sm.unregisterListener(this);vr.running=false;
   getSharedPreferences("vr",0).edit().putString("note",vr.note).putInt("env",vr.env).apply();}
- protected void onDestroy(){try{if(cam!=null){cam.setPreviewCallback(null);cam.release();}}catch(Exception e){}super.onDestroy();}
+ protected void onDestroy(){releaseCamera();try{for(WebView w:tabs)w.destroy();}catch(Exception ignored){}super.onDestroy();}
  public void onSensorChanged(SensorEvent e){float[]m=new float[9],o=new float[3];SensorManager.getRotationMatrixFromVector(m,e.values);SensorManager.getOrientation(m,o);
   vr.gyroX=o[0]*60f;vr.gyroY=o[1]*40f;}
  public void onAccuracyChanged(Sensor s,int a){}
@@ -51,17 +63,17 @@ public class MainActivity extends Activity implements SensorEventListener{
  class VrView extends View{
   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);ArrayList<Btn>btns=new ArrayList<>();ArrayList<Block>blocks=new ArrayList<>();
   int env=4,panel=0; //0 home 1 calc 2 notes 3 search 4 game 5 cinema
-  boolean stereo=false,running=true,playing=true,camGranted=false;int clip=0;float lookX,lookY,gyroX,gyroY,wx,wy;
+  boolean stereo=false,running=true,playing=true,camGranted=false,passthrough=true,full=false;float winScale=1f,pinchDist=0;int clip=0;float lookX,lookY,gyroX,gyroY,wx,wy;
   float headX=0.5f,headY=0.45f,headCX=0.5f,headCY=0.45f,headSens=1.2f,eyeShift=0;byte[]prevFrame=null;Bitmap[]envImgs=new Bitmap[5];RectF webRect=null;float dwellHX,dwellHY;
   float handX=-1,handY=-1,handArea=0,baseArea=0;long dwellStart=0;String dwellId="",camMsg="Hand: show hand to camera";
   String calc="0",note="",query="";double acc=0;String op="";
   int score=0,lives=3;long lastSpawn=0,frame=0;float downX,downY,lastTX,lastTY;boolean grabbing=false;float grabDX,grabDY;
   Random rnd=new Random();
-  void loop(){if(running){frame++;update();invalidate();postDelayed(()->loop(),50);}} // 20fps battery save
-  VrView(Context c){super(c);setBackgroundColor(Color.BLACK);env=getSharedPreferences("vr",0).getInt("env",4);note=getSharedPreferences("vr",0).getString("note","");headSens=getSharedPreferences("vr",0).getFloat("headSens",1.2f);
+  void loop(){if(running){try{frame++;update();invalidate();}catch(Exception ignored){}postDelayed(()->loop(),50);}} // 20fps battery save
+  VrView(Context c){super(c);setBackgroundColor(Color.TRANSPARENT);env=getSharedPreferences("vr",0).getInt("env",4);note=getSharedPreferences("vr",0).getString("note","");headSens=getSharedPreferences("vr",0).getFloat("headSens",1.2f);
    String[]names={"env_room.jpg","env_snow.jpg","env_sunset.jpg","env_space.jpg","env_cinema.jpg"};
    for(int i=0;i<5;i++)try{envImgs[i]=BitmapFactory.decodeStream(c.getAssets().open(names[i]));}catch(Exception ignored){}}
-  void analyze(byte[]d,android.hardware.Camera.Size s){if(d==null||s==null||frame%3!=0)return;int W=s.width,H=s.height;
+  void analyze(byte[]d,android.hardware.Camera.Size s){if(d==null||s==null||frame%2!=0)return;try{int W=s.width,H=s.height;
    long hsx=0,hsy=0,hn=0,msx=0,msy=0,mn=0;int step=8;
    for(int y=0;y<H;y+=step)for(int x=0;x<W;x+=step){int yi=y*W+x;int Y=d[yi]&255;
     int uv=W*H+(y/2)*W+(x&~1);if(uv+1>=d.length)continue;int V=(d[uv]&255)-128,U=(d[uv+1]&255)-128;
@@ -72,12 +84,12 @@ public class MainActivity extends Activity implements SensorEventListener{
     if(skin&&diff>22){msx+=x;msy+=y;mn++;}} // moving skin = hand (face static excluded)
    if(prevFrame==null||prevFrame.length<d.length)prevFrame=new byte[d.length];
    System.arraycopy(d,0,prevFrame,0,d.length);
-   if(hn>60){float hx=1f-(hsx/(float)hn)/W,hy=(hsy/(float)hn)/H;headX=headX*0.8f+hx*0.2f;headY=headY*0.8f+hy*0.2f;}
-   if(mn>25){float cx=1f-(msx/(float)mn)/W,cy=(msy/(float)mn)/H;
+   if(hn>60){float hx=useFront?1f-(hsx/(float)hn)/W:(hsx/(float)hn)/W,hy=(hsy/(float)hn)/H;headX=headX*0.8f+hx*0.2f;headY=headY*0.8f+hy*0.2f;}
+   if(mn>25){float cx=useFront?1f-(msx/(float)mn)/W:(msx/(float)mn)/W,cy=(msy/(float)mn)/H;
     if(handX<0){handX=cx;handY=cy;}handX=handX*0.55f+cx*0.45f;handY=handY*0.55f+cy*0.45f;
     handArea=mn;if(baseArea==0)baseArea=mn;baseArea=baseArea*0.995f+mn*0.005f;
     camMsg="Hand tracked - button-e haat dhore rakhun = tap";
-   }else if(camGranted)camMsg="Haat nara-chara korun camera-r shamne (touch-o chole)";}
+   }else if(camGranted)camMsg="Haat camera-r baire dekhan + nara-chara korun (touch-o chole)";}catch(Exception ignored){}}
   void update(){
    // pinch grab: hand much closer (area >1.7x base) grabs window, move hand drags it
    boolean pinch=handX>=0&&baseArea>0&&handArea>baseArea*1.7f;
@@ -85,7 +97,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    if(pinch&&grabbing){wx=clamp(handX*getWidth()-grabDX,-260,260);wy=clamp(handY*getHeight()-grabDY,-160,160);}
    if(!pinch&&grabbing)grabbing=false;
    if(panel==4){long now=System.currentTimeMillis();
-    if(now-lastSpawn>900){lastSpawn=now;blocks.add(new Block(80+rnd.nextFloat()*Math.max(200,getWidth()-160),new int[]{0xFF00E5FF,0xFFFF2D78,0xFFFFC400,0xFF69F0AE}[rnd.nextInt(4)],"ABCDXYZ★".substring(rnd.nextInt(8),rnd.nextInt(8)+1)));}
+    if(now-lastSpawn>900){lastSpawn=now;blocks.add(new Block(80+rnd.nextFloat()*Math.max(200,getWidth()-160),new int[]{0xFF00E5FF,0xFFFF2D78,0xFFFFC400,0xFF69F0AE}[rnd.nextInt(4)],""+"ABCDXYZ".charAt(rnd.nextInt(7))));}
     Iterator<Block>it=blocks.iterator();while(it.hasNext()){Block bl=it.next();bl.y+=bl.v;
      if(bl.y>getHeight()-40){it.remove();lives--;if(lives<=0){lives=3;score=0;blocks.clear();}}}
     // hand slash
@@ -97,7 +109,8 @@ public class MainActivity extends Activity implements SensorEventListener{
   float worldY(){return -(headY-headCY)*260f*headSens;}
   void slash(float x,float y){Iterator<Block>it=blocks.iterator();while(it.hasNext()){Block bl=it.next();
    if(Math.hypot(bl.x-x,bl.y-y)<70){it.remove();score+=10;}}}
-  protected void onDraw(Canvas c){super.onDraw(c);btns.clear();
+  protected void onDraw(Canvas c){super.onDraw(c);btns.clear();try{drawAll(c);}catch(Exception ignored){}}
+  void drawAll(Canvas c){
    if(stereo){int w=getWidth()/2;eyeShift=-14;c.save();c.clipRect(0,0,w,getHeight());c.translate(0,0);c.scale(0.5f,1f);scene(c,getWidth(),getHeight());c.restore();
     eyeShift=14;c.save();c.clipRect(w,0,getWidth(),getHeight());c.translate(w,0);c.scale(0.5f,1f);scene(c,getWidth(),getHeight());c.restore();
     p.setColor(0xFF222222);c.drawRect(w-2,0,w+2,getHeight(),p);
@@ -115,7 +128,7 @@ public class MainActivity extends Activity implements SensorEventListener{
     p.setColor(0xAAFFFFFF);c.drawCircle(hx,hy,5,p);
     if(grabbing)text(c,"PINCH GRAB",hx,hy-46,26,0xFFFF2D20,true);}
   }
-  void scene(Canvas c,int W,int H){float ox=lookX+gyroX,oy=lookY+gyroY;drawEnv(c,W,H,ox,oy);
+  void scene(Canvas c,int W,int H){float ox=lookX+gyroX,oy=lookY+gyroY;if(passthrough&&camGranted){p.setColor(0x22000000);c.drawRect(0,0,W,H,p);}else drawEnv(c,W,H,ox,oy);
    // top bar
    glass(c,24,20,W-300,64);text(c,"PIXEL VR",44,62,34,Color.WHITE,false);
    text(c,new SimpleDateFormat("hh:mm a",Locale.ENGLISH).format(new Date()),250,62,28,0xFFB0BEC5,false);
@@ -123,6 +136,8 @@ public class MainActivity extends Activity implements SensorEventListener{
    text(c,camMsg,44,112,24,0xCCFFFFFF,false);
    if(!camGranted)btn(c,44,128,430,64,"camperm","📷 CAMERA ALLOW KORUN");
    btn(c,W-560,92,104,44,"headminus","HEAD −");btn(c,W-446,92,104,44,"headplus","HEAD +");btn(c,W-332,92,104,44,"headcal","CENTER");
+   btn(c,44,H-168,120,52,"sizeminus","− SIZE");btn(c,176,H-168,120,52,"sizeplus","+ SIZE");btn(c,308,H-168,130,52,"fullbtn",full?"SMALL":"FULL ⛶");
+   btn(c,W-452,H-168,150,52,"realbtn",passthrough?"ENV ▸":"REAL CAM");btn(c,W-290,H-168,150,52,"camside",useFront?"CAM: FRONT":"CAM: BACK");
    if(panel==0)home(c,W,H);else if(panel==1)calcPanel(c,W,H);else if(panel==2)keyboard(c,W,H,false);
    else if(panel==3)keyboard(c,W,H,true);else if(panel==4)game(c,W,H);else if(panel==6)browser(c,W,H);else cinema(c,W,H);
    // dock
@@ -130,7 +145,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    float dw=Math.min(150,(W-80)/7f),x0=(W-dw*7-60)/2;
    for(int i=0;i<7;i++)btn(c,x0+i*(dw+10),H-92,dw,64,dock[i][0],dock[i][1]);
   }
-  void home(Canvas c,int W,int H){float pw=Math.min(860,W-120),ph=330,x=(W-pw)/2+wx+worldX(),y=150+wy+worldY();
+  void home(Canvas c,int W,int H){float pw=(full?W-60:Math.min(860,W-120)*winScale),ph=330*winScale,x=(W-pw)/2+wx+worldX(),y=150+wy+worldY();
    glass(c,x,y,pw,ph);text(c,"Floating Apps",x+36,y+62,40,Color.WHITE,false);
    text(c,"Haat diye button-e dhore rakhun = tap · matha ghurale window sore",x+36,y+104,25,0xFFB0BEC5,false);
    String[][]apps={{"browser","🌐 Browser Tabs"},{"calc","Calculator"},{"notes","Notes"},{"search","Search"},{"cinema","Cinema Hall"},{"game","Beat Slice"}};
@@ -149,7 +164,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    btn(c,x+34,y+326,180,44,"bsp","⌫");btn(c,x+230,y+326,260,44,"space","SPACE");
    if(search)btn(c,x+pw-220,y+326,186,44,"go","GO →");}
   void browser(Canvas c,int W,int H){ensureTabs();
-   float pw=Math.min(1080,W-90),ph=Math.min(560,H-230),x=(W-pw)/2+wx+worldX(),y=140+wy+worldY();
+   float pw=full?W-40:Math.min(1080,W-90)*winScale,ph=full?H-190:Math.min(560,H-230)*winScale,x=(W-pw)/2+(full?0:wx+worldX()),y=full?120:140+wy+worldY();
    glass(c,x-14,y-64,pw+28,ph+86);
    for(int i=0;i<tabs.size()&&i<4;i++)btn(c,x+i*196,y-56,186,48,"tab"+i,(i==activeTab?"● ":"")+tabTitles.get(i));
    btn(c,x+Math.min(tabs.size(),4)*196,y-56,90,48,"newtab","+ TAB");
@@ -164,7 +179,7 @@ public class MainActivity extends Activity implements SensorEventListener{
     text(c,bl.ch,bl.x,bl.y+16,42,Color.BLACK,true);}}
   void cinema(Canvas c,int W,int H){
    // curved screen: arc-ish trapezoid with animated clip inside
-   float sw=Math.min(980,W-160),sh=sw*0.52f,x=(W-sw)/2+wx+worldX(),y=130+wy+worldY();
+   float sw=(full?W-40:Math.min(980,W-160)*winScale),sh=sw*0.52f,x=(W-sw)/2+wx+worldX(),y=130+wy+worldY();
    Path path=new Path();path.moveTo(x,y+26);path.quadTo(x+sw/2,y-34,x+sw,y+26);
    path.lineTo(x+sw-26,y+sh);path.quadTo(x+sw/2,y+sh+34,x+26,y+sh);path.close();
    c.save();c.clipPath(path);
@@ -203,8 +218,13 @@ public class MainActivity extends Activity implements SensorEventListener{
    c.drawRoundRect(new RectF(x,y,x+w,y+h),18,18,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
    p.setColor(0xFF00E5FF);c.drawRoundRect(new RectF(x,y,x+w,y+h),18,18,p);p.setStyle(Paint.Style.FILL);
    text(c,label,x+w/2,y+h/2+10,Math.min(28,w/6+12),Color.WHITE,true);}
-  void action(String id){
-   if(id.equals("camperm"))askCamera();
+  void action(String id){try{
+   if(id.equals("sizeminus")){winScale=clamp(winScale-0.15f,0.45f,1.6f);full=false;camMsg="Window size "+Math.round(winScale*100)+"%";}
+   else if(id.equals("sizeplus")){winScale=clamp(winScale+0.15f,0.45f,1.6f);camMsg="Window size "+Math.round(winScale*100)+"%";}
+   else if(id.equals("fullbtn"))full=!full;
+   else if(id.equals("realbtn"))passthrough=!passthrough;
+   else if(id.equals("camside")){useFront=!useFront;handX=-1;baseArea=0;releaseCamera();startCamera();}
+   else if(id.equals("camperm"))askCamera();
    else if(id.equals("headminus")){headSens=clamp(headSens-0.2f,0.4f,2.6f);getSharedPreferences("vr",0).edit().putFloat("headSens",headSens).apply();camMsg="Head sensitivity "+String.format(Locale.US,"%.1f",headSens);}
    else if(id.equals("headplus")){headSens=clamp(headSens+0.2f,0.4f,2.6f);getSharedPreferences("vr",0).edit().putFloat("headSens",headSens).apply();camMsg="Head sensitivity "+String.format(Locale.US,"%.1f",headSens);}
    else if(id.equals("headcal")){headCX=headX;headCY=headY;camMsg="Head center set";}
@@ -230,7 +250,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    else if(id.equals("go")){ensureTabs();if(tabs.size()<4)makeTab("https://www.google.com/search?q="+Uri.encode(query),"Search");else tabs.get(activeTab).loadUrl("https://www.google.com/search?q="+Uri.encode(query));panel=6;webBmpAt=0;}
    else if(id.startsWith("t")){String ch=id.substring(1);if(panel==3)query+=ch;else note+=ch;}
    else if(id.startsWith("k"))calcKey(id.substring(1));
-   invalidate();}
+   }catch(Exception ignored){}invalidate();}
   void calcKey(String k){
    if(k.equals("C")){calc="0";acc=0;op="";}
    else if("+-*/".contains(k)){acc=parse(calc);op=k;calc="0";}
@@ -246,11 +266,13 @@ public class MainActivity extends Activity implements SensorEventListener{
     for(Btn b:new ArrayList<>(btns))if(b.r.contains(x,y)&&!b.id.equals("webtap")){action(b.id);return true;}
     if(panel==6&&webRect!=null&&webRect.contains(x,y)){webTap((x-webRect.left)/webRect.width(),(y-webRect.top)/webRect.height());return true;}}
    else if(e.getAction()==MotionEvent.ACTION_MOVE){
-    if(e.getPointerCount()>=2){wx=clamp(wx+(x-lastTX),-260,260);wy=clamp(wy+(y-lastTY),-160,160);grabbing=true;}
+    if(e.getPointerCount()>=2){float d=(float)Math.hypot(e.getX(0)-e.getX(1),e.getY(0)-e.getY(1));
+     if(pinchDist>0&&d>0){winScale=clamp(winScale*d/pinchDist,0.45f,1.6f);full=false;}
+     pinchDist=d;grabbing=true;}
     else if(panel==4)slash(x,y);
     else{lookX=clamp(lookX+(x-lastTX)*0.4f,-90,90);lookY=clamp(lookY+(y-lastTY)*0.3f,-50,50);}
     lastTX=x;lastTY=y;}
-   else if(e.getAction()==MotionEvent.ACTION_UP)grabbing=false;
+   else if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_POINTER_UP){grabbing=false;pinchDist=0;}
    invalidate();return true;}
  }
 }

@@ -1,10 +1,10 @@
 package com.pixelnest.pixelvr;
 import android.Manifest;import android.app.Activity;import android.content.*;import android.content.pm.PackageManager;
 import android.graphics.*;import android.hardware.Sensor;import android.hardware.SensorEvent;import android.hardware.SensorEventListener;import android.hardware.SensorManager;import android.widget.FrameLayout;import android.net.Uri;import android.os.Bundle;
-import android.view.*;import android.webkit.*;import java.text.SimpleDateFormat;import java.util.*;
+import android.view.*;import android.webkit.*;import com.google.mediapipe.framework.image.*;import com.google.mediapipe.tasks.core.*;import com.google.mediapipe.tasks.vision.core.RunningMode;import com.google.mediapipe.tasks.vision.handlandmarker.*;import com.google.mediapipe.tasks.components.containers.NormalizedLandmark;import java.text.SimpleDateFormat;import java.util.*;
 @SuppressWarnings("deprecation")
 public class MainActivity extends Activity implements SensorEventListener{
- VrView vr;android.os.PowerManager.WakeLock wake;android.hardware.Camera cam;android.graphics.SurfaceTexture camTex;SensorManager sm;Sensor gyro;boolean useFront=true;int camOrient=90;volatile Bitmap camBmp=null,handBmp=null;long camBmpAt=0,lastAnalyzeAt=0;int camRetry=0;
+ VrView vr;android.os.PowerManager.WakeLock wake;android.hardware.Camera cam;android.graphics.SurfaceTexture camTex;SensorManager sm;Sensor gyro;boolean useFront=false; // v10: BACK camera default - room + outstretched hand, not faceint camOrient=90;volatile Bitmap camBmp=null,handBmp=null;HandLandmarker mp=null;volatile boolean mpReady=false;long lastMpFeed=0,lastMpTs=0;long camBmpAt=0,lastAnalyzeAt=0;int camRetry=0;
  protected void onCreate(Bundle b){super.onCreate(b);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON|WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON|WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED|WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
   try{android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);wake=pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK|android.os.PowerManager.ON_AFTER_RELEASE,"PixelVR:vr");wake.setReferenceCounted(false);}catch(Exception ignored){}
@@ -13,8 +13,21 @@ public class MainActivity extends Activity implements SensorEventListener{
   vr=new VrView(this);vr.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));root.addView(vr);
   setContentView(root);
   sm=(SensorManager)getSystemService(SENSOR_SERVICE);if(sm!=null)gyro=sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
-  vr.postDelayed(()->askCamera(),300);
+  vr.postDelayed(()->askCamera(),300);initMediaPipe();
  }
+ void initMediaPipe(){new Thread(()->{try{
+   BaseOptions bo=BaseOptions.builder().setModelAssetPath("hand_landmarker.task").setDelegate(Delegate.CPU).build();
+   HandLandmarker.HandLandmarkerOptions o=HandLandmarker.HandLandmarkerOptions.builder().setBaseOptions(bo)
+    .setRunningMode(RunningMode.LIVE_STREAM).setNumHands(2)
+    .setMinHandDetectionConfidence(0.45f).setMinHandPresenceConfidence(0.45f).setMinTrackingConfidence(0.45f)
+    .setResultListener((res,img)->{try{vr.onMpResult(res);}catch(Exception ignored){}})
+    .setErrorListener(e->{mpReady=false;}).build();
+   mp=HandLandmarker.createFromOptions(this,o);mpReady=true;vr.camMsg="MediaPipe hand tracking ON - back camera-te haat dekhan";
+  }catch(Exception e){mpReady=false;}}).start();}
+ void feedMediaPipe(Bitmap b){if(!mpReady||mp==null||b==null)return;long now=System.currentTimeMillis();
+  if(now-lastMpFeed<80)return;lastMpFeed=now;
+  try{long ts=android.os.SystemClock.uptimeMillis();if(ts<=lastMpTs)ts=lastMpTs+1;lastMpTs=ts;
+   mp.detectAsync(new BitmapImageBuilder(b).build(),ts);}catch(Exception ignored){}}
  void askCamera(){if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){vr.camGranted=false;vr.camMsg="Camera permission: ALLOW chap din";requestPermissions(new String[]{Manifest.permission.CAMERA},7);}else{vr.camGranted=true;camRetry=0;startCamera();}}
  public void onRequestPermissionsResult(int r,String[]p,int[]g){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED){vr.camGranted=true;vr.camMsg="Camera ON - haat dekhan";startCamera();}else vr.camMsg="Permission na dile haat tracking hobe na - ALLOW button chap din";}
  void releaseCamera(){try{if(cam!=null){cam.setPreviewCallback(null);try{cam.stopPreview();}catch(Exception ignored){}cam.release();}}catch(Exception ignored){}cam=null;}
@@ -48,7 +61,7 @@ public class MainActivity extends Activity implements SensorEventListener{
     px[y*bw+x]=0xFF000000|(R<<16)|(G<<8)|B;int Cb=U+128,Cr=V+128;boolean skin=Y>28&&Cb>62&&Cb<145&&Cr>112&&Cr<192&&R>=G-8&&R>B&&(R-Math.min(G,B))>8;hp[y*bw+x]=skin?(0xFF000000|(R<<16)|(G<<8)|B):0;}
    Bitmap raw=Bitmap.createBitmap(px,bw,bh,Bitmap.Config.ARGB_8888);
    Matrix m=new Matrix();m.postRotate(camOrient);if(useFront)m.postScale(-1,1);
-   camBmp=Bitmap.createBitmap(raw,0,0,bw,bh,m,true);Bitmap hraw=Bitmap.createBitmap(hp,bw,bh,Bitmap.Config.ARGB_8888);handBmp=Bitmap.createBitmap(hraw,0,0,bw,bh,m,true);}catch(Exception ignored){}}
+   camBmp=Bitmap.createBitmap(raw,0,0,bw,bh,m,true);feedMediaPipe(camBmp);Bitmap hraw=Bitmap.createBitmap(hp,bw,bh,Bitmap.Config.ARGB_8888);handBmp=Bitmap.createBitmap(hraw,0,0,bw,bh,m,true);}catch(Exception ignored){}}
  // browser tabs (real WebView, drawn into floating window)
  java.util.ArrayList<WebView>tabs=new java.util.ArrayList<>();java.util.ArrayList<String>tabTitles=new java.util.ArrayList<>();int activeTab=0;Bitmap webBmp=null;long webBmpAt=0;
  WebView makeTab(String url,String title){WebView w=new WebView(this);w.setLayerType(View.LAYER_TYPE_SOFTWARE,null);WebSettings ws=w.getSettings();ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(true);ws.setLoadWithOverviewMode(true);ws.setUseWideViewPort(true);ws.setBuiltInZoomControls(true);ws.setDisplayZoomControls(false);w.setWebViewClient(new WebViewClient());w.measure(View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(560,View.MeasureSpec.EXACTLY));w.layout(0,0,1000,560);w.loadUrl(url);tabs.add(w);tabTitles.add(title);activeTab=tabs.size()-1;webBmp=null;return w;}
@@ -75,7 +88,7 @@ public class MainActivity extends Activity implements SensorEventListener{
   int env=4,panel=0; //0 home 1 calc 2 notes 3 search 4 game 5 cinema
   boolean stereo=false,running=true,playing=true,camGranted=false,passthrough=true,full=false,twoHands=true;int navSel=0;float hand2X=-1,hand2Y=-1,targetH2X=-1,targetH2Y=-1;long lastHand2At=0;float winScale=1f,pinchDist=0;int clip=0;float lookX,lookY,gyroX,gyroY,wx,wy;
   float headX=0.5f,headY=0.45f,headCX=0.5f,headCY=0.45f,headSens=1.2f,eyeShift=0;byte[]prevFrame=null;Bitmap[]envImgs=new Bitmap[5];RectF webRect=null;float dwellHX,dwellHY;
-  float handX=-1,handY=-1,targetHX=-1,targetHY=-1,dispWX=0,dispWY=0,gyroCX=0,gyroCY=0;boolean gyroInit=false;float handSX=-1,handSY=-1,handArea=0,baseArea=0,depth=0.55f,camPanX=0,camPanY=0,panTX=0,panTY=0,pinchShape=0;int[]prevLuma=null;float dotGap=90,pinchAmt=0;long dwellStart=0,lastHandAt=0,pinchAt=0;boolean pinched=false,pinchFired=false;float pinchStartWX,pinchStartWY,pinchStartHX,pinchStartHY;String dwellId="",camMsg="Hand: show hand to camera";
+  float handX=-1,handY=-1,targetHX=-1,targetHY=-1,dispWX=0,dispWY=0,gyroCX=0,gyroCY=0;boolean gyroInit=false;float handSX=-1,handSY=-1,handArea=0,baseArea=0,depth=0.42f,camPanX=0,camPanY=0,panTX=0,panTY=0,pinchShape=0;int[]prevLuma=null;float dotGap=90,pinchAmt=0;long dwellStart=0,lastHandAt=0,pinchAt=0;boolean pinched=false,pinchFired=false;float pinchStartWX,pinchStartWY,pinchStartHX,pinchStartHY;String dwellId="",camMsg="Hand: show hand to camera";
   String calc="0",note="",query="";double acc=0;String op="";
   int score=0,lives=3;long lastSpawn=0,frame=0;float downX,downY,lastTX,lastTY;boolean grabbing=false;float grabDX,grabDY;
   Random rnd=new Random();
@@ -91,6 +104,25 @@ public class MainActivity extends Activity implements SensorEventListener{
    else{dx=fx;dy=fy;}
    if(useFront)dx=1f-dx;
    return new float[]{dx,dy};}
+ void onMpResult(HandLandmarkerResult res){if(res==null||res.landmarks()==null||res.landmarks().isEmpty())return;
+  int W=getWidth(),H=getHeight();Bitmap cb=camBmp;if(W==0||H==0||cb==null)return;
+  float sc=Math.max((float)W/cb.getWidth(),(float)H/cb.getHeight())*1.05f;
+  float iw=cb.getWidth()*sc,ih=cb.getHeight()*sc,ox=(W-iw)/2,oy=(H-ih)/2;
+  java.util.List<NormalizedLandmark> lm=res.landmarks().get(0);
+  if(lm.size()<21)return;
+  NormalizedLandmark tip=lm.get(8),thumb=lm.get(4),wrist=lm.get(0),mcp=lm.get(9);
+  float cx=clamp((ox+tip.x()*iw)/W,0.01f,0.99f),cy=clamp((oy+tip.y()*ih)/H,0.01f,0.99f);
+  if(targetHX<0||System.currentTimeMillis()-lastHandAt>1500){targetHX=handX=cx;targetHY=handY=cy;}
+  else{targetHX+=(cx-targetHX)*0.55f;targetHY+=(cy-targetHY)*0.55f;}
+  float palm=(float)Math.hypot(wrist.x()-mcp.x(),wrist.y()-mcp.y());
+  float gap=(float)Math.hypot(thumb.x()-tip.x(),thumb.y()-tip.y());
+  mpPinchRatio=palm>0.001f?gap/palm:9;mpLiveAt=System.currentTimeMillis();lastHandAt=mpLiveAt;
+  camMsg=pinched?"PINCH CLICK":"Angul diye point korun, buro+torjoni pinch = click";
+  if(res.landmarks().size()>1&&res.landmarks().get(1).size()>=21){NormalizedLandmark t2=res.landmarks().get(1).get(8);
+   float c2x=clamp((ox+t2.x()*iw)/W,0.01f,0.99f),c2y=clamp((oy+t2.y()*ih)/H,0.01f,0.99f);
+   if(targetH2X<0){targetH2X=hand2X=c2x;targetH2Y=hand2Y=c2y;}
+   else{targetH2X+=(c2x-targetH2X)*0.55f;targetH2Y+=(c2y-targetH2Y)*0.55f;}
+   lastHand2At=System.currentTimeMillis();}}
  void analyze(byte[]d,android.hardware.Camera.Size s){if(d==null||s==null)return;try{int W=s.width,H=s.height;
    int GW=40,GH=30;int[]grid=new int[GW*GH];int step=6;
    for(int y=0;y<H;y+=step)for(int x=0;x<W;x+=step){int yi=y*W+x;int Y=d[yi]&255;
@@ -127,13 +159,14 @@ public class MainActivity extends Activity implements SensorEventListener{
    for(int gy=2;gy<GH-2;gy++)for(int gx=2;gx<GW-2;gx++){if(Math.hypot(gx-bx,gy-by)<9)continue;int sum=0;
     for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++)sum+=grid[(gy+j)*GW+gx+i];
     if(sum>best2){best2=sum;bx2=gx;by2=gy;}}
-   if(twoHands&&best2>55){float[]sc2=toScreen((bx2+0.5f)/GW,(by2+0.5f)/GH);
+   boolean mpLive=System.currentTimeMillis()-mpLiveAt<1200;
+   if(!mpLive&&twoHands&&best2>55){float[]sc2=toScreen((bx2+0.5f)/GW,(by2+0.5f)/GH);
     float cx2=clamp(sc2[0],0.02f,0.98f),cy2=clamp(sc2[1],0.02f,0.98f);
     if(targetH2X<0||System.currentTimeMillis()-lastHand2At>2000){targetH2X=hand2X=cx2;targetH2Y=hand2Y=cy2;}
     else{targetH2X+=(cx2-targetH2X)*0.35f;targetH2Y+=(cy2-targetH2Y)*0.35f;}
     lastHand2At=System.currentTimeMillis();}
    else if(System.currentTimeMillis()-lastHand2At>1500){hand2X=-1;targetH2X=-1;}
-   if(best>40){float sw=0,sx2=0,sy2=0;
+   if(!mpLive&&best>18){float sw=0,sx2=0,sy2=0;
     for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){int w2=grid[(by+j)*GW+bx+i];sw+=w2;sx2+=w2*(bx+i+0.5f);sy2+=w2*(by+j+0.5f);}
     float fx=(sx2/Math.max(1,sw))/GW,fy=(sy2/Math.max(1,sw))/GH;
     float[]sc=toScreen(fx,fy);float cx=clamp(sc[0],0.02f,0.98f),cy=clamp(sc[1],0.02f,0.98f);
@@ -149,7 +182,7 @@ public class MainActivity extends Activity implements SensorEventListener{
     if(!pinched)baseArea=baseArea*0.998f+best*0.002f;
     lastHandAt=System.currentTimeMillis();
     camMsg=pinched?"PINCH - haat narale window sorbe":"Dure screen-e angul pinch = click · camera ghurale screen room-e thakbe";
-   }else if(camGranted&&System.currentTimeMillis()-lastHandAt>1500){handX=-1;targetHX=-1;camMsg="Haat camera-r baire dekhan (alo-te, pichone faka jayga)";}
+   }else if(!mpLive&&camGranted&&System.currentTimeMillis()-lastHandAt>1500){handX=-1;targetHX=-1;camMsg="Back camera-r samne dure haat dekhan (alo-te)";}
   }catch(Exception ignored){}}
  void update(){
    if(targetHX>=0&&handX>=0){float dx=targetHX-handX,dy=targetHY-handY;float d=(float)Math.hypot(dx,dy);
@@ -158,21 +191,23 @@ public class MainActivity extends Activity implements SensorEventListener{
    if(targetH2X>=0&&hand2X>=0){hand2X+=(targetH2X-hand2X)*0.4f;hand2Y+=(targetH2Y-hand2Y)*0.4f;}
    boolean handLive=handX>=0&&System.currentTimeMillis()-lastHandAt<1500;
    // one-dot dwell click (backup to pinch)
-   if(handLive&&getWidth()>0&&!pinched){Btn hov=null;float hx2=handX*getWidth(),hy2=handY*getHeight();
+   if(handLive&&getWidth()>0){Btn hov=null;float hx2=handX*getWidth(),hy2=handY*getHeight();
     if(hand2X>=0&&System.currentTimeMillis()-lastHand2At<1500){for(Btn b:btns)if(b.r.contains(hand2X*getWidth(),hand2Y*getHeight())){hx2=hand2X*getWidth();hy2=hand2Y*getHeight();}}
-    for(Btn b:btns)if(b.r.contains(hx2,hy2))hov=b;
+    for(Btn b:btns){RectF ir=new RectF(b.r);ir.inset(-26,-26);if(ir.contains(hx2,hy2))hov=b;}
     if(hov!=null){if(!hov.id.equals(dwellId)){dwellId=hov.id;dwellStart=System.currentTimeMillis();}
-     else if(System.currentTimeMillis()-dwellStart>850){dwellId="";dwellStart=System.currentTimeMillis()+900;dwellHX=hx2;dwellHY=hy2;action(hov.id);}}
+     else if(System.currentTimeMillis()-dwellStart>600){dwellId="";dwellStart=System.currentTimeMillis()+900;dwellHX=hx2;dwellHY=hy2;action(hov.id);}}
     else dwellId="";}
    // two dots: gap shrinks as hand comes closer (blob grows). Merge = pinch connect.
    float ratio=(handLive&&baseArea>0)?handArea/baseArea:1f;
-   pinchAmt=clamp(Math.max((ratio-1.15f)/0.55f,(pinchShape-0.58f)/0.16f),0f,1f); // far pinch: fingers close together (compact blob) OR hand nearer
+   boolean mpLive=System.currentTimeMillis()-mpLiveAt<1200;
+   pinchAmt=mpLive?clamp((0.62f-mpPinchRatio)/0.34f,0f,1f)
+     :clamp(Math.max((ratio-1.3f)/0.6f,(pinchShape-0.72f)/0.14f),0f,1f);
    dotGap=96f-(96f-14f)*pinchAmt;
-   boolean nowPinch=handLive&&pinchAmt>0.72f;
+   boolean nowPinch=handLive&&(mpLive?(pinched?mpPinchRatio<0.5f:mpPinchRatio<0.36f):pinchAmt>0.85f);
    if(nowPinch&&!pinched){pinched=true;pinchAt=System.currentTimeMillis();
     pinchStartWX=wx;pinchStartWY=wy;pinchStartHX=handX*getWidth();pinchStartHY=handY*getHeight();
     // point-and-pinch: if dots are over a button, click it (Quest style)
-    Btn hov=null;for(Btn b:btns)if(b.r.contains(handX*getWidth(),handY*getHeight()))hov=b;
+    Btn hov=null;for(Btn b:btns){RectF ir=new RectF(b.r);ir.inset(-26,-26);if(ir.contains(handX*getWidth(),handY*getHeight()))hov=b;}
     if(hov!=null&&!hov.id.equals("webtap")){action(hov.id);pinchFired=true;}
     else if(hov!=null){dwellHX=handX*getWidth();dwellHY=handY*getHeight();action("webtap");pinchFired=true;}
     else pinchFired=false;}
@@ -187,7 +222,9 @@ public class MainActivity extends Activity implements SensorEventListener{
     if(handLive)slash(handX*getWidth(),handY*getHeight());
    }
   }
- float clamp(float v,float a,float b){return Math.max(a,Math.min(b,v));}
+ float trS=1,trX=0,trY=0;volatile long mpLiveAt=0;volatile float mpPinchRatio=9;
+  void addBtn(float x,float y,float w,float h,String id,String label){btns.add(new Btn(trX+x*trS,trY+y*trS,w*trS,h*trS,id,label));}
+  float clamp(float v,float a,float b){return Math.max(a,Math.min(b,v));}
   float worldX(){return gyroX*headSens+camPanX;} // world-locked far screens: camera/head move -> screens shift opposite, parallax vs near hand
   float worldY(){return gyroY*headSens+camPanY;}
   void slash(float x,float y){Iterator<Block>it=blocks.iterator();while(it.hasNext()){Block bl=it.next();
@@ -203,13 +240,20 @@ public class MainActivity extends Activity implements SensorEventListener{
    // curved vignette = 3D depth feel
    p.setShader(new RadialGradient(W/2f,H/2f,Math.max(W,H)*0.72f,0x00000000,0x66000000,Shader.TileMode.CLAMP));
    c.drawRect(0,0,W,H,p);p.setShader(null);
-   if(panel!=0)topBar(c,W,H);
    if(!camGranted)btn(c,W/2-240,H-150,480,64,"camperm","CAMERA ALLOW KORUN");
    else text(c,camMsg,W/2,H-26,22,0xDDFFFFFF,true);
-   if(panel==0)home(c,W,H);else if(panel==1)calcPanel(c,W,H);else if(panel==2)keyboard(c,W,H,false);
-   else if(panel==3)keyboard(c,W,H,true);else if(panel==4)game(c,W,H);else if(panel==6)browser(c,W,H);
-   else if(panel==7)appsPanel(c,W,H);else if(panel==8)libraryPanel(c,W,H);else if(panel==9)storePanel(c,W,H);
-   else if(panel==10)settingsPanel(c,W,H);else cinema(c,W,H);
+   if(panel==4){topBar(c,W,H);game(c,W,H);}
+   else{ // FAR 3D screens: virtual 1600x760 stage scaled down, room visible all around, hand overlay drawn after (front)
+    float VW=1600,VH=760;trS=Math.min(W/VW,H/VH)*(0.45f+depth*0.45f);
+    trX=(W-VW*trS)/2;trY=(H-VH*trS)/2;
+    c.save();c.translate(trX,trY);c.scale(trS,trS);
+    if(panel!=0)topBar(c,(int)VW,(int)VH);
+    if(panel==0)home(c,(int)VW,(int)VH);else if(panel==1)calcPanel(c,(int)VW,(int)VH);
+    else if(panel==2)keyboard(c,(int)VW,(int)VH,false);else if(panel==3)keyboard(c,(int)VW,(int)VH,true);
+    else if(panel==6)browser(c,(int)VW,(int)VH);else if(panel==7)appsPanel(c,(int)VW,(int)VH);
+    else if(panel==8)libraryPanel(c,(int)VW,(int)VH);else if(panel==9)storePanel(c,(int)VW,(int)VH);
+    else if(panel==10)settingsPanel(c,(int)VW,(int)VH);else cinema(c,(int)VW,(int)VH);
+    c.restore();trS=1;trX=0;trY=0;}
    drawHandOverlay(c,W,H);drawHand(c,W,H);
   }
   void drawHandOverlay(Canvas c,int W,int H){Bitmap hb=handBmp;if(hb==null||!passthrough)return;
@@ -219,7 +263,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    if(hand2X>=0&&System.currentTimeMillis()-lastHand2At<1800){c.save();Path cp=new Path();cp.addCircle(hand2X*W,hand2Y*H,Math.min(W,H)*0.34f,Path.Direction.CW);c.clipPath(cp);c.drawBitmap(hb,null,dst,fp);c.restore();}}
   void drawHand(Canvas c,int W,int H){ // ONE dot, FRONT layer (big parallax), tabs behind
    if(handX<0)return;float hx=handX*W+eyeShift*1.7f,hy=handY*H;
-   float pr=0;if(!dwellId.isEmpty())pr=Math.min(1,(System.currentTimeMillis()-dwellStart)/850f);
+   float pr=0;if(!dwellId.isEmpty())pr=Math.min(1,(System.currentTimeMillis()-dwellStart)/600f);
    p.setColor(0x5500E5FF);c.drawCircle(hx,hy,74,p);p.setColor(0x3300E5FF);c.drawCircle(hx,hy,52,p);
    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(5);p.setColor(0xAAFFFFFF);
    c.drawCircle(hx,hy,42,p);
@@ -245,7 +289,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    float nw=(bw-300)/6;
    for(int i=0;i<6;i++){float nx=bx+18+i*nw;
     if(navSel==i){p.setColor(0xFF1565FF);c.drawRoundRect(new RectF(nx,by+10,nx+nw-10,by+bh-8),24,24,p);}
-    btns.add(new Btn(nx,by+6,nw-10,bh-12,nav[i][0],""));
+    addBtn(nx,by+6,nw-10,bh-12,nav[i][0],"");
     text(c,nav[i][1],nx+(nw-10)/2,by+bh/2+11,Math.min(30,nw/5.2f),Color.WHITE,true);}
    text(c,"≋  "+new SimpleDateFormat("h:mm",Locale.ENGLISH).format(new Date()),bx+bw-210,by+bh/2+11,30,Color.WHITE,false);
    p.setColor(0xFF37474F);c.drawCircle(bx+bw-52,by+bh/2,27,p);text(c,"◉",bx+bw-52,by+bh/2+11,30,Color.WHITE,true);}
@@ -260,7 +304,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0x664FC3F7);
    c.drawPath(pp,p);p.setStyle(Paint.Style.FILL);}
   void tile(Canvas c,float x,float y,float w,float h,String id,String label,int col,int img){
-   btns.add(new Btn(x,y,w,h,id,label));
+   addBtn(x,y,w,h,id,label);
    if(img>=0&&envImgs[img]!=null){c.save();Path cp=new Path();cp.addRoundRect(new RectF(x,y,x+w,y+h),20,20,Path.Direction.CW);c.clipPath(cp);
     c.drawBitmap(envImgs[img],null,new RectF(x,y,x+w,y+h),p);p.setColor(0x33000000);c.drawRect(x,y,x+w,y+h,p);c.restore();}
    else{p.setColor(col);c.drawRoundRect(new RectF(x,y,x+w,y+h),20,20,p);}
@@ -280,7 +324,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    String[][]ql={{"navgames","🎮  Games"},{"navapps","▦  Apps"},{"cinema","▶  Media"},{"browser","◎  Browser"}};
    for(int i=0;i<4;i++){float ry=y+178+i*92;
     p.setColor(0x33FFFFFF);c.drawRoundRect(new RectF(lx+22,ry,lx+lw-22,ry+76),20,20,p);
-    btns.add(new Btn(lx+22,ry,lw-44,76,ql[i][0],""));
+    addBtn(lx+22,ry,lw-44,76,ql[i][0],"");
     text(c,ql[i][1],lx+44,ry+50,30,Color.WHITE,false);text(c,"›",lx+lw-48,ry+50,34,0xFFB0BEC5,true);}
    text(c,"Friends",lx+28,y+178+4*92+34,28,Color.WHITE,false);
    text(c,"See All ›",lx+lw-28,y+178+4*92+34,22,0xFFB0BEC5,true);
@@ -300,7 +344,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    float nw=(cw-52)/6;
    for(int i=0;i<6;i++){float nx=cx+26+i*nw;
     if(navSel==i){p.setColor(Color.WHITE);c.drawRoundRect(new RectF(nx+6,navY+7,nx+nw-6,navY+navH-7),26,26,p);}
-    btns.add(new Btn(nx,navY,nw,navH,nav[i][0],""));
+    addBtn(nx,navY,nw,navH,nav[i][0],"");
     text(c,nav[i][1],nx+nw/2,navY+navH/2+11,Math.min(27,nw/6.4f),navSel==i?Color.BLACK:Color.WHITE,true);}
    // hero
    float hy=navY+navH+20,hh=ph*0.46f;
@@ -314,7 +358,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    text(c,"PIXEL VR WORLD",cx+52,hy+hh-118,42,Color.WHITE,false);
    text(c,"Continue your adventure",cx+52,hy+hh-80,26,0xDDFFFFFF,false);
    p.setColor(Color.WHITE);c.drawRoundRect(new RectF(cx+52,hy+hh-64,cx+222,hy+hh-10),27,27,p);
-   btns.add(new Btn(cx+52,hy+hh-64,170,54,"game",""));
+   addBtn(cx+52,hy+hh-64,170,54,"game","");
    text(c,"▶  Play",cx+137,hy+hh-28,30,Color.BLACK,true);
    p.setColor(0x88FFFFFF);c.drawRoundRect(new RectF(cx+250,hy+hh-24,cx+cw-52,hy+hh-18),3,3,p);
    p.setColor(Color.WHITE);c.drawRoundRect(new RectF(cx+250,hy+hh-24,cx+250+(cw-302)*0.35f,hy+hh-18),3,3,p);
@@ -386,9 +430,9 @@ public class MainActivity extends Activity implements SensorEventListener{
    for(int i=0;i<tabs.size()&&i<4;i++)btn(c,x+i*196,y-56,186,48,"tab"+i,(i==activeTab?"● ":"")+tabTitles.get(i));
    btn(c,x+Math.min(tabs.size(),4)*196,y-56,90,48,"newtab","+ TAB");
    btn(c,x+pw-286,y-56,86,48,"webback","←");btn(c,x+pw-192,y-56,86,48,"webreload","↻");btn(c,x+pw-98,y-56,86,48,"closetab","✕");
-   webRect=new RectF(x,y,x+pw,y+ph);
+   webRect=new RectF(trX+x*trS,trY+y*trS,trX+(x+pw)*trS,trY+(y+ph)*trS);
    c.save();c.clipRect(webRect);c.drawBitmap(webBitmap(),null,webRect,p);c.restore();
-   btns.add(new Btn(x,y,pw,ph,"webtap","")); // hand dwell tap inside page (invisible)
+   addBtn(x,y,pw,ph,"webtap",""); // hand dwell tap inside page (invisible)
    btn(c,x+pw+22,y+80,64,90,"scrollup","▲");btn(c,x+pw+22,y+190,64,90,"scrolldown","▼");}
   void game(Canvas c,int W,int H){text(c,"BEAT SLICE  Score "+score+"   Lives "+lives,44,160,38,Color.WHITE,false);
    text(c,"Slash blocks with hand / finger swipe",44,200,26,0xFFB0BEC5,false);
@@ -439,7 +483,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    p.setColor(col);p.setTextSize(sz);p.setFakeBoldText(true);p.setTextAlign(center?Paint.Align.CENTER:Paint.Align.LEFT);
    c.drawText(s,x,y,p);p.setTextAlign(Paint.Align.LEFT);p.setFakeBoldText(false);}
   void btn(Canvas c,float x,float y,float w,float h,String id,String label){
-   if(h<=0)return;btns.add(new Btn(x,y,w,h,id,label));p.setColor(0xCC1E2A38);
+   if(h<=0)return;addBtn(x,y,w,h,id,label);p.setColor(0xCC1E2A38);
    c.drawRoundRect(new RectF(x,y,x+w,y+h),h/2,h/2,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
    p.setColor(0x5500E5FF);c.drawRoundRect(new RectF(x,y,x+w,y+h),h/2,h/2,p);p.setStyle(Paint.Style.FILL);
    text(c,label,x+w/2,y+h/2+10,Math.min(28,w/6+12),Color.WHITE,true);}

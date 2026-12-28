@@ -6,8 +6,8 @@ android {
         applicationId = "com.pixelnest.pixelvr"
         minSdk = 29
         targetSdk = 34
-        versionCode = 9
-        versionName = "9.0"
+        versionCode = 10
+        versionName = "10.0"
     }
     signingConfigs {
         create("fixed") {
@@ -24,3 +24,5 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
+
+dependencies { implementation("com.google.mediapipe:tasks-vision:0.10.14") }

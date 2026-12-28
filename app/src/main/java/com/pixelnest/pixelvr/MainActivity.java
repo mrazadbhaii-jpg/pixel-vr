@@ -73,7 +73,7 @@ public class MainActivity extends Activity implements SensorEventListener{
     px[y*bw+x]=0xFF000000|(R<<16)|(G<<8)|B;}
    Bitmap raw=Bitmap.createBitmap(px,bw,bh,Bitmap.Config.ARGB_8888);
    Matrix m=new Matrix();m.postRotate(camOrient);if(useFront)m.postScale(-1,1);
-   camBmp=Bitmap.createBitmap(raw,0,0,bw,bh,m,true);feedMediaPipe(camBmp); // v15: NO skin-mask hand cutout - wall/furniture skin-colour tore over panels; real hand already visible in live camera, clean cursor dot only}catch(Exception ignored){}}
+   camBmp=Bitmap.createBitmap(raw,0,0,bw,bh,m,true);feedMediaPipe(camBmp);}catch(Exception ignored){}}
  // browser tabs (real WebView, drawn into floating window)
  java.util.ArrayList<WebView>tabs=new java.util.ArrayList<>();java.util.ArrayList<String>tabTitles=new java.util.ArrayList<>();int activeTab=0;Bitmap webBmp=null;long webBmpAt=0;
  WebView makeTab(String url,String title){WebView w=new WebView(this);w.setLayerType(View.LAYER_TYPE_SOFTWARE,null);WebSettings ws=w.getSettings();ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(true);ws.setLoadWithOverviewMode(true);ws.setUseWideViewPort(true);ws.setBuiltInZoomControls(true);ws.setDisplayZoomControls(false);w.setWebViewClient(new WebViewClient());w.measure(View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(560,View.MeasureSpec.EXACTLY));w.layout(0,0,1000,560);w.loadUrl(url);tabs.add(w);tabTitles.add(title);activeTab=tabs.size()-1;webBmp=null;return w;}
@@ -266,7 +266,7 @@ public class MainActivity extends Activity implements SensorEventListener{
     else if(panel==8)libraryPanel(c,(int)VW,(int)VH);else if(panel==9)storePanel(c,(int)VW,(int)VH);
     else if(panel==10)settingsPanel(c,(int)VW,(int)VH);else cinema(c,(int)VW,(int)VH);
     c.restore();trS=1;trX=0;trY=0;}
-   drawHand(c,W,H); // clean cursor only, no cutout overlay
+   drawHand(c,W,H);
   }
   void drawHand(Canvas c,int W,int H){ // ONE dot, FRONT layer (big parallax), tabs behind
    if(handX<0)return;float hx=handX*W+eyeShift*1.7f,hy=handY*H;

@@ -1,10 +1,10 @@
 package com.pixelnest.pixelvr;
 import android.Manifest;import android.app.Activity;import android.content.*;import android.content.pm.PackageManager;
-import android.graphics.*;import android.hardware.*;import android.net.Uri;import android.os.Bundle;
+import android.graphics.*;import android.hardware.Sensor;import android.hardware.SensorEvent;import android.hardware.SensorEventListener;import android.hardware.SensorManager;import android.widget.FrameLayout;import android.net.Uri;import android.os.Bundle;
 import android.view.*;import java.text.SimpleDateFormat;import java.util.*;
 @SuppressWarnings("deprecation")
 public class MainActivity extends Activity implements SensorEventListener{
- VrView vr;Camera cam;SurfaceView preview;SensorManager sm;Sensor gyro;
+ VrView vr;android.hardware.Camera cam;SurfaceView preview;SensorManager sm;Sensor gyro;
  protected void onCreate(Bundle b){super.onCreate(b);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   FrameLayout root=new FrameLayout(this);vr=new VrView(this);root.addView(vr);
@@ -16,16 +16,16 @@ public class MainActivity extends Activity implements SensorEventListener{
   else startCamera();
  }
  public void onRequestPermissionsResult(int r,String[]p,int[]g){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)startCamera();}
- void startCamera(){try{int id=0;for(int i=0;i<Camera.getNumberOfCameras();i++){Camera.CameraInfo ci=new Camera.CameraInfo();Camera.getCameraInfo(i,ci);if(ci.facing==Camera.CameraInfo.CAMERA_FACING_FRONT)id=i;}
-  cam=Camera.open(id);Camera.Parameters pr=cam.getParameters();Camera.Size best=null;
-  for(Camera.Size s:pr.getSupportedPreviewSizes())if(s.width<=640&&(best==null||s.width>best.width))best=s;
+ void startCamera(){try{int id=0;for(int i=0;i<android.hardware.Camera.getNumberOfCameras();i++){android.hardware.Camera.CameraInfo ci=new android.hardware.Camera.CameraInfo();Camera.getCameraInfo(i,ci);if(ci.facing==android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT)id=i;}
+  cam=android.hardware.Camera.open(id);android.hardware.Camera.Parameters pr=cam.getParameters();android.hardware.Camera.Size best=null;
+  for(android.hardware.Camera.Size s:pr.getSupportedPreviewSizes())if(s.width<=640&&(best==null||s.width>best.width))best=s;
   if(best!=null)pr.setPreviewSize(best.width,best.height);cam.setParameters(pr);cam.setDisplayOrientation(90);
   preview.getHolder().addCallback(new SurfaceHolder.Callback(){
    public void surfaceCreated(SurfaceHolder h){try{if(cam!=null){cam.setPreviewDisplay(h);cam.setPreviewCallback((data,c)->vr.analyze(data,c.getParameters().getPreviewSize()));cam.startPreview();}}catch(Exception e){}}
    public void surfaceChanged(SurfaceHolder h,int f,int w,int hh){}
    public void surfaceDestroyed(SurfaceHolder h){try{if(cam!=null)cam.stopPreview();}catch(Exception e){}}});
  }catch(Exception e){vr.camMsg="Camera off - touch mode";}}
- protected void onResume(){super.onResume();if(sm!=null&&gyro!=null)sm.registerListener(this,gyro,SensorManager.SENSOR_DELAY_GAME);vr.running=true;vr.post(vr.tick);}
+ protected void onResume(){super.onResume();if(sm!=null&&gyro!=null)sm.registerListener(this,gyro,SensorManager.SENSOR_DELAY_GAME);vr.running=true;vr.post(()->vr.loop());}
  protected void onPause(){super.onPause();if(sm!=null)sm.unregisterListener(this);vr.running=false;
   getSharedPreferences("vr",0).edit().putString("note",vr.note).putInt("env",vr.env).apply();}
  protected void onDestroy(){try{if(cam!=null){cam.setPreviewCallback(null);cam.release();}}catch(Exception e){}super.onDestroy();}
@@ -38,15 +38,15 @@ public class MainActivity extends Activity implements SensorEventListener{
 
  class VrView extends View{
   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);ArrayList<Btn>btns=new ArrayList<>();ArrayList<Block>blocks=new ArrayList<>();
-  int env=getSharedPreferences("vr",0).getInt("env",4),panel=0; //0 home 1 calc 2 notes 3 search 4 game 5 cinema
+  int env=4,panel=0; //0 home 1 calc 2 notes 3 search 4 game 5 cinema
   boolean stereo=false,running=true,playing=true;int clip=0;float lookX,lookY,gyroX,gyroY,wx,wy;
   float handX=-1,handY=-1,handArea=0,baseArea=0;long dwellStart=0;String dwellId="",camMsg="Hand: show hand to camera";
-  String calc="0",note=getSharedPreferences("vr",0).getString("note",""),query="";double acc=0;String op="";
+  String calc="0",note="",query="";double acc=0;String op="";
   int score=0,lives=3;long lastSpawn=0,frame=0;float downX,downY,lastTX,lastTY;boolean grabbing=false;float grabDX,grabDY;
   Random rnd=new Random();
-  Runnable tick=()->{if(running){frame++;update();invalidate();postDelayed(tick,33);}};
-  VrView(Context c){super(c);setBackgroundColor(Color.BLACK);}
-  void analyze(byte[]d,Camera.Size s){if(d==null||s==null||frame%2!=0)return;int W=s.width,H=s.height;
+  void loop(){if(running){frame++;update();invalidate();postDelayed(()->loop(),33);}}
+  VrView(Context c){super(c);setBackgroundColor(Color.BLACK);env=getSharedPreferences("vr",0).getInt("env",4);note=getSharedPreferences("vr",0).getString("note","");}
+  void analyze(byte[]d,android.hardware.Camera.Size s){if(d==null||s==null||frame%2!=0)return;int W=s.width,H=s.height;
    long sx=0,sy=0,n=0;int step=6;
    for(int y=0;y<H;y+=step)for(int x=0;x<W;x+=step){int yi=y*W+x;int Y=d[yi]&255;
     int uv=W*H+(y/2)*W+(x&~1);if(uv+1>=d.length)continue;int V=(d[uv]&255)-128,U=(d[uv+1]&255)-128;

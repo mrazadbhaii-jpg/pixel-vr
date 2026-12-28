@@ -71,14 +71,14 @@ public class MainActivity extends Activity implements SensorEventListener{
  class VrView extends View{
   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);ArrayList<Btn>btns=new ArrayList<>();ArrayList<Block>blocks=new ArrayList<>();
   int env=4,panel=0; //0 home 1 calc 2 notes 3 search 4 game 5 cinema
-  boolean stereo=false,running=true,playing=true,camGranted=false,passthrough=true,full=false;float winScale=1f,pinchDist=0;int clip=0;float lookX,lookY,gyroX,gyroY,wx,wy;
+  boolean stereo=false,running=true,playing=true,camGranted=false,passthrough=false,full=false,twoHands=true;int navSel=0;float hand2X=-1,hand2Y=-1,targetH2X=-1,targetH2Y=-1;long lastHand2At=0;float winScale=1f,pinchDist=0;int clip=0;float lookX,lookY,gyroX,gyroY,wx,wy;
   float headX=0.5f,headY=0.45f,headCX=0.5f,headCY=0.45f,headSens=1.2f,eyeShift=0;byte[]prevFrame=null;Bitmap[]envImgs=new Bitmap[5];RectF webRect=null;float dwellHX,dwellHY;
   float handX=-1,handY=-1,targetHX=-1,targetHY=-1,dispWX=0,dispWY=0,gyroCX=0,gyroCY=0;boolean gyroInit=false;float handSX=-1,handSY=-1,handArea=0,baseArea=0,depth=0.58f,dotGap=90,pinchAmt=0;long dwellStart=0,lastHandAt=0,pinchAt=0;boolean pinched=false,pinchFired=false;float pinchStartWX,pinchStartWY,pinchStartHX,pinchStartHY;String dwellId="",camMsg="Hand: show hand to camera";
   String calc="0",note="",query="";double acc=0;String op="";
   int score=0,lives=3;long lastSpawn=0,frame=0;float downX,downY,lastTX,lastTY;boolean grabbing=false;float grabDX,grabDY;
   Random rnd=new Random();
   void loop(){if(running){try{frame++;update();invalidate();}catch(Exception ignored){}postDelayed(()->loop(),50);}} // 20fps battery save
-  VrView(Context c){super(c);setBackgroundColor(Color.TRANSPARENT);env=getSharedPreferences("vr",0).getInt("env",4);note=getSharedPreferences("vr",0).getString("note","");headSens=getSharedPreferences("vr",0).getFloat("headSens",1.2f);
+  VrView(Context c){super(c);setBackgroundColor(Color.TRANSPARENT);env=getSharedPreferences("vr",0).getInt("env",2);passthrough=getSharedPreferences("vr",0).getBoolean("passthrough",false);twoHands=getSharedPreferences("vr",0).getBoolean("twoHands",true);note=getSharedPreferences("vr",0).getString("note","");headSens=getSharedPreferences("vr",0).getFloat("headSens",1.2f);
    String[]names={"env_room.jpg","env_snow.jpg","env_sunset.jpg","env_space.jpg","env_cinema.jpg"};
    for(int i=0;i<5;i++)try{envImgs[i]=BitmapFactory.decodeStream(c.getAssets().open(names[i]));}catch(Exception ignored){}}
   float[] toScreen(float fx,float fy){ // camera frame (landscape) -> screen (portrait)
@@ -108,6 +108,16 @@ public class MainActivity extends Activity implements SensorEventListener{
    for(int gy=2;gy<GH-2;gy++)for(int gx=2;gx<GW-2;gx++){int sum=0;
     for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++)sum+=grid[(gy+j)*GW+gx+i];
     if(sum>best){best=sum;bx=gx;by=gy;}}
+   int best2=0,bx2=0,by2=0;
+   for(int gy=2;gy<GH-2;gy++)for(int gx=2;gx<GW-2;gx++){if(Math.hypot(gx-bx,gy-by)<9)continue;int sum=0;
+    for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++)sum+=grid[(gy+j)*GW+gx+i];
+    if(sum>best2){best2=sum;bx2=gx;by2=gy;}}
+   if(twoHands&&best2>110){float[]sc2=toScreen((bx2+0.5f)/GW,(by2+0.5f)/GH);
+    float cx2=clamp(sc2[0],0.02f,0.98f),cy2=clamp(sc2[1],0.02f,0.98f);
+    if(targetH2X<0||System.currentTimeMillis()-lastHand2At>2000){targetH2X=hand2X=cx2;targetH2Y=hand2Y=cy2;}
+    else{targetH2X+=(cx2-targetH2X)*0.35f;targetH2Y+=(cy2-targetH2Y)*0.35f;}
+    lastHand2At=System.currentTimeMillis();}
+   else if(System.currentTimeMillis()-lastHand2At>1500){hand2X=-1;targetH2X=-1;}
    if(best>90){float sw=0,sx2=0,sy2=0;
     for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){int w2=grid[(by+j)*GW+bx+i];sw+=w2;sx2+=w2*(bx+i+0.5f);sy2+=w2*(by+j+0.5f);}
     float fx=(sx2/Math.max(1,sw))/GW,fy=(sy2/Math.max(1,sw))/GH;
@@ -125,9 +135,11 @@ public class MainActivity extends Activity implements SensorEventListener{
    if(targetHX>=0&&handX>=0){float dx=targetHX-handX,dy=targetHY-handY;float d=(float)Math.hypot(dx,dy);
     if(d>0.003f){float step=Math.min(d,0.028f);handX+=dx/d*step*Math.min(1,d*14);handY+=dy/d*step*Math.min(1,d*14);}}
    dispWX+=(wx-dispWX)*0.18f;dispWY+=(wy-dispWY)*0.18f; // window glides, never jumps
+   if(targetH2X>=0&&hand2X>=0){hand2X+=(targetH2X-hand2X)*0.4f;hand2Y+=(targetH2Y-hand2Y)*0.4f;}
    boolean handLive=handX>=0&&System.currentTimeMillis()-lastHandAt<1500;
    // one-dot dwell click (backup to pinch)
    if(handLive&&getWidth()>0&&!pinched){Btn hov=null;float hx2=handX*getWidth(),hy2=handY*getHeight();
+    if(hand2X>=0&&System.currentTimeMillis()-lastHand2At<1500){for(Btn b:btns)if(b.r.contains(hand2X*getWidth(),hand2Y*getHeight())){hx2=hand2X*getWidth();hy2=hand2Y*getHeight();}}
     for(Btn b:btns)if(b.r.contains(hx2,hy2))hov=b;
     if(hov!=null){if(!hov.id.equals(dwellId)){dwellId=hov.id;dwellStart=System.currentTimeMillis();}
      else if(System.currentTimeMillis()-dwellStart>850){dwellId="";dwellStart=System.currentTimeMillis()+900;dwellHX=hx2;dwellHY=hy2;action(hov.id);}}
@@ -171,22 +183,13 @@ public class MainActivity extends Activity implements SensorEventListener{
    // curved vignette = 3D depth feel
    p.setShader(new RadialGradient(W/2f,H/2f,Math.max(W,H)*0.72f,0x00000000,0x66000000,Shader.TileMode.CLAMP));
    c.drawRect(0,0,W,H,p);p.setShader(null);
-   // top-left clock pill, top-right 3 controls only (clean)
-   glass(c,28,24,300,58);text(c,"PIXEL VR  "+new SimpleDateFormat("hh:mm",Locale.ENGLISH).format(new Date()),52,62,27,Color.WHITE,false);
-   btn(c,W-568,24,126,54,"depthcycle","3D DEPTH");btn(c,W-430,24,126,54,"realbtn",passthrough?"ENV ▸":"REAL CAM");btn(c,W-292,24,126,54,"env","ENV ↻");btn(c,W-154,24,126,54,"camside",useFront?"FRONT":"BACK");
-   if(!camGranted)btn(c,W/2-240,H/2-40,480,84,"camperm","CAMERA ALLOW KORUN");
-   else text(c,camMsg,W/2,116,23,0xDDFFFFFF,true);
-   // right rail: size / depth / center (small, spaced)
-   btn(c,W-104,H/2-170,76,64,"sizeplus","+");btn(c,W-104,H/2-92,76,64,"sizeminus","−");
-   btn(c,W-104,H/2-14,76,64,"fullbtn",full?"▣":"⛶");btn(c,W-104,H/2+64,76,64,"headcal","◎");
+   topBar(c,W,H);
+   if(!camGranted)btn(c,W/2-240,H-150,480,64,"camperm","CAMERA ALLOW KORUN");
+   else text(c,camMsg,W/2,H-26,22,0xDDFFFFFF,true);
    if(panel==0)home(c,W,H);else if(panel==1)calcPanel(c,W,H);else if(panel==2)keyboard(c,W,H,false);
-   else if(panel==3)keyboard(c,W,H,true);else if(panel==4)game(c,W,H);else if(panel==6)browser(c,W,H);else cinema(c,W,H);
-   // curved dock: pill buttons along a shallow arc (Quest style)
-   String[][]dock={{"home","HOME"},{"browser","BROWSER"},{"cinema","CINEMA"},{"game","GAME"},{"search","SEARCH"}};
-   float dw=196,gap=14,total=dw*5+gap*4,x0=(W-total)/2;
-   glass(c,x0-22,H-112,total+44,88);
-   for(int i=0;i<5;i++){float arc=(float)Math.pow(Math.abs(i-2),2)*7;
-    btn(c,x0+i*(dw+gap),H-100+arc,dw,64,dock[i][0],dock[i][1]);}
+   else if(panel==3)keyboard(c,W,H,true);else if(panel==4)game(c,W,H);else if(panel==6)browser(c,W,H);
+   else if(panel==7)appsPanel(c,W,H);else if(panel==8)libraryPanel(c,W,H);else if(panel==9)storePanel(c,W,H);
+   else if(panel==10)settingsPanel(c,W,H);else cinema(c,W,H);
    drawHand(c,W,H);
   }
   void drawHand(Canvas c,int W,int H){ // ONE dot, FRONT layer (big parallax), tabs behind
@@ -200,20 +203,108 @@ public class MainActivity extends Activity implements SensorEventListener{
    p.setStyle(Paint.Style.FILL);
    p.setColor(pinched?0xFFFF2D20:0xFF00E5FF);c.drawCircle(hx,hy,pinched?26:20,p);
    p.setColor(Color.WHITE);c.drawCircle(hx,hy,8,p);text(c,"HAND",hx,hy+82,24,0xFF00E5FF,true);
-   if(pinched)text(c,"PINCH",hx,hy-66,26,0xFFFF2D20,true);}
+   if(pinched)text(c,"PINCH",hx,hy-66,26,0xFFFF2D20,true);drawHand2(c,W,H);}
+  void drawHand2(Canvas c,int W,int H){if(hand2X<0||System.currentTimeMillis()-lastHand2At>1500)return;
+   float hx=hand2X*W,hy=hand2Y*H;p.setColor(0x55FFC400);c.drawCircle(hx,hy,64,p);
+   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(5);p.setColor(0xAAFFFFFF);c.drawCircle(hx,hy,38,p);p.setStyle(Paint.Style.FILL);
+   p.setColor(0xFFFFC400);c.drawCircle(hx,hy,18,p);p.setColor(Color.WHITE);c.drawCircle(hx,hy,7,p);
+   text(c,"HAND 2",hx,hy+76,23,0xFFFFC400,true);}
+  void topBar(Canvas c,int W,int H){
+   float bw=Math.min(1500,W-120),bx=(W-bw)/2,by=26,bh=72;
+   Path path=new Path();path.moveTo(bx+36,by);path.quadTo(W/2,by-22,bx+bw-36,by);
+   path.quadTo(bx+bw+18,by+bh/2,bx+bw-36,by+bh);path.quadTo(W/2,by+bh+18,bx+36,by+bh);
+   path.quadTo(bx-18,by+bh/2,bx+36,by);path.close();
+   p.setColor(0xD9141B2E);c.drawPath(path,p);
+   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0x884FC3F7);c.drawPath(path,p);p.setStyle(Paint.Style.FILL);
+   String[][]nav={{"navhome","⌂ Home"},{"navgames","🎮 Games"},{"navapps","▦ Apps"},{"navlibrary","▤ Library"},{"navstore","🛍 Store"},{"navsettings","⚙ Settings"}};
+   float nw=(bw-300)/6;
+   for(int i=0;i<6;i++){float nx=bx+18+i*nw;
+    if(navSel==i){p.setColor(0xFF1565FF);c.drawRoundRect(new RectF(nx,by+10,nx+nw-10,by+bh-8),24,24,p);}
+    btns.add(new Btn(nx,by+6,nw-10,bh-12,nav[i][0],""));
+    text(c,nav[i][1],nx+(nw-10)/2,by+bh/2+11,Math.min(30,nw/5.2f),Color.WHITE,true);}
+   text(c,"≋  "+new SimpleDateFormat("h:mm",Locale.ENGLISH).format(new Date()),bx+bw-210,by+bh/2+11,30,Color.WHITE,false);
+   p.setColor(0xFF37474F);c.drawCircle(bx+bw-52,by+bh/2,27,p);text(c,"◉",bx+bw-52,by+bh/2+11,30,Color.WHITE,true);}
+  void panelCard(Canvas c,float x,float y,float w,float h,float tilt){
+   c.save();c.translate(x+w/2,y+h/2);c.scale(1f,0.985f);c.translate(-(x+w/2),-(y+h/2));
+   p.setColor(0x55000000);c.drawRoundRect(new RectF(x+10,y+24,x+w+10,y+h+24),30,30,p);
+   p.setColor(0xE6131826);c.drawRoundRect(new RectF(x,y,x+w,y+h),30,30,p);
+   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0x664FC3F7);
+   c.drawRoundRect(new RectF(x,y,x+w,y+h),30,30,p);p.setStyle(Paint.Style.FILL);c.restore();}
+  void tile(Canvas c,float x,float y,float w,float h,String id,String label,int col,int img){
+   btns.add(new Btn(x,y,w,h,id,label));
+   if(img>=0&&envImgs[img]!=null){c.save();Path cp=new Path();cp.addRoundRect(new RectF(x,y,x+w,y+h),20,20,Path.Direction.CW);c.clipPath(cp);
+    c.drawBitmap(envImgs[img],null,new RectF(x,y,x+w,y+h),p);p.setColor(0x33000000);c.drawRect(x,y,x+w,y+h,p);c.restore();}
+   else{p.setColor(col);c.drawRoundRect(new RectF(x,y,x+w,y+h),20,20,p);}
+   text(c,label,x+w/2,y+h-16,Math.min(26,w/6f),Color.WHITE,true);}
   void home(Canvas c,int W,int H){
-   float pw=(full?W-160:Math.min(1180,W-260)*winScale*depth/0.72f),ph=pw*0.46f;
-   float x=(W-pw)/2+dispWX+worldX(),y=(H-ph)/2-46+dispWY+worldY();
-   p.setColor(0x66000000);c.drawRoundRect(new RectF(x+16,y+30,x+pw+16,y+ph+30),44,44,p); // far shadow
-   curvedGlass(c,x,y,pw,ph);
-   text(c,"Floating Apps",x+52,y+72,42,Color.WHITE,false);
-   text(c,"Haat samne · tab pichone · bindu = click",x+52,y+114,25,0xFFB0BEC5,false);
-   String[][]big={{"browser","Browser","Tabs"},{"cinema","Cinema","Hall"},{"game","Game","Beat Slice"}};
-   float cw=(pw-104-32)/3;
-   for(int i=0;i<3;i++){float cx=x+52+i*(cw+16),cy=y+142;
-    btn(c,cx,cy,cw,ph-142-118,big[i][0],big[i][1]);}
-   String[][]sm={{"calc","Calculator"},{"notes","Notes"},{"search","Search"}};
-   for(int i=0;i<3;i++)btn(c,x+52+i*(cw+16),y+ph-96,cw,62,sm[i][0],sm[i][1]);}
+   float top=150,ph=Math.min(560,H-300),gap=34;
+   float lw=(W-140-gap*2)*0.30f,cw=(W-140-gap*2)*0.40f,rw=(W-140-gap*2)*0.30f;
+   float lx=70+worldX(),cx=lx+lw+gap,rx=cx+cw+gap,y=top+worldY();
+   // floor + table (virtual room feel)
+   if(!passthrough){p.setColor(0x55242A3D);c.drawOval(new RectF(W*0.08f,H-190,W*0.92f,H-30),p);
+    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor(0x884FC3F7);
+    c.drawArc(new RectF(W*0.14f,H-170,W*0.86f,H-10),15,150,false,p);p.setStyle(Paint.Style.FILL);
+    p.setColor(0xCC2A3048);c.drawOval(new RectF(W/2-190,H-168,W/2+190,H-108),p);}
+   // LEFT Featured Games
+   panelCard(c,lx,y+26,lw,ph-52,-1);
+   text(c,"Featured Games",lx+28,y+82,32,Color.WHITE,false);
+   text(c,"See All →",lx+lw-28,y+82,24,0xFFB0BEC5,true);
+   float tw=(lw-56-24)/3,th=ph-230;
+   tile(c,lx+28,y+112,tw,th,"game","Horizon Worlds",0xFF283593,2);
+   tile(c,lx+28+tw+12,y+112,tw,th,"game","Gorilla Tag",0xFF37474F,0);
+   tile(c,lx+28+(tw+12)*2,y+112,tw,th,"game","Population ONE",0xFF6A1B9A,3);
+   btn(c,lx+28,y+ph-92,lw-56,52,"navgames","All Games");
+   // CENTER Beat Saber
+   panelCard(c,cx,y,cw,ph,0);
+   c.save();Path cp=new Path();cp.addRoundRect(new RectF(cx+8,y+8,cx+cw-8,y+ph-8),26,26,Path.Direction.CW);c.clipPath(cp);
+   if(envImgs[3]!=null)c.drawBitmap(envImgs[3],null,new RectF(cx,y,cx+cw,y+ph),p);
+   p.setColor(0xAA0A0E2A);c.drawRect(cx,y,cx+cw,y+ph,p);
+   p.setStrokeWidth(10);p.setStyle(Paint.Style.STROKE);
+   p.setColor(0xFFFF1744);c.drawLine(cx+cw*0.22f,y+ph*0.18f,cx+cw*0.38f,y+ph*0.52f,p);
+   p.setColor(0xFF00E5FF);c.drawLine(cx+cw*0.82f,y+ph*0.20f,cx+cw*0.66f,y+ph*0.52f,p);
+   p.setStyle(Paint.Style.FILL);c.restore();
+   text(c,"BEAT",cx+cw/2,y+ph*0.42f,64,0xFFFF5A76,true);
+   text(c,"SABER",cx+cw/2,y+ph*0.42f+66,64,0xFF4DD0E1,true);
+   btn(c,cx+cw/2-120,y+ph-118,240,60,"game","▶  Play");
+   text(c,"● ○ ○ ○",cx+cw/2,y+ph-28,22,Color.WHITE,true);
+   // RIGHT Apps
+   panelCard(c,rx,y+26,rw,ph-52,1);
+   text(c,"▦ Apps",rx+28,y+82,32,Color.WHITE,false);
+   text(c,"See All →",rx+rw-28,y+82,24,0xFFB0BEC5,true);
+   String[][]apps={{"youtube","▶ YouTube","0xFFFF0000"},{"netflix","N Netflix","0xFFB71C1C"},{"spotify","♫ Spotify","0xFF1DB954"},
+    {"browser","◎ Browser","0xFF1565C0"},{"notes","▤ Files","0xFF42A5F5"},{"navsettings","⚙ Settings","0xFF455A64"}};
+   float aw=(rw-56-24)/3,ah=(ph-250)/2;
+   for(int i=0;i<6;i++){int col=Integer.parseUnsignedInt(apps[i][2].substring(2),16);
+    tile(c,rx+28+(i%3)*(aw+12),y+112+(i/3)*(ah+16),aw,ah,apps[i][0],apps[i][1],col,-1);}
+   btn(c,rx+28,y+ph-92,rw-56,52,"navapps","All Apps");}
+  void appsPanel(Canvas c,int W,int H){float pw=Math.min(1200,W-160),ph=Math.min(540,H-280),x=(W-pw)/2+worldX(),y=160+worldY();
+   panelCard(c,x,y,pw,ph,0);text(c,"Apps",x+40,y+64,40,Color.WHITE,false);
+   String[][]a={{"browser","◎ Browser"},{"youtube","▶ YouTube"},{"netflix","N Netflix"},{"spotify","♫ Spotify"},{"calc","Calculator"},{"notes","Notes"},{"search","Search"},{"cinema","Cinema"},{"game","Beat Slice"},{"navsettings","Settings"}};
+   float tw=(pw-80-48)/5,th=(ph-190)/2;
+   for(int i=0;i<10;i++)tile(c,x+40+(i%5)*(tw+12),y+96+(i/5)*(th+16),tw,th,a[i][0],a[i][1],0xFF1E2A38,-1);}
+  void libraryPanel(Canvas c,int W,int H){float pw=Math.min(1200,W-160),ph=Math.min(540,H-280),x=(W-pw)/2+worldX(),y=160+worldY();
+   panelCard(c,x,y,pw,ph,0);text(c,"Library",x+40,y+64,40,Color.WHITE,false);
+   String[][]a={{"game","Beat Slice"},{"cinema","Cinema Hall"},{"browser","Browser"},{"notes","My Notes"},{"search","Search"}};
+   float tw=(pw-80-48)/5;for(int i=0;i<5;i++)tile(c,x+40+i*(tw+12),y+110,tw,ph-220,a[i][0],a[i][1],0xFF1E2A38,i%5);}
+  void storePanel(Canvas c,int W,int H){float pw=Math.min(1200,W-160),ph=Math.min(540,H-280),x=(W-pw)/2+worldX(),y=160+worldY();
+   panelCard(c,x,y,pw,ph,0);text(c,"Store",x+40,y+64,40,Color.WHITE,false);
+   text(c,"Free demo apps - tap to open",x+40,y+108,26,0xFFB0BEC5,false);
+   String[][]a={{"game","Beat Slice  FREE"},{"cinema","Cinema  FREE"},{"browser","Browser  FREE"}};
+   float tw=(pw-80-24)/3;for(int i=0;i<3;i++)tile(c,x+40+i*(tw+12),y+140,tw,ph-260,a[i][0],a[i][1],0xFF1E2A38,(i+2)%5);}
+  void settingsPanel(Canvas c,int W,int H){float pw=Math.min(980,W-160),ph=Math.min(560,H-270),x=(W-pw)/2+worldX(),y=150+worldY();
+   panelCard(c,x,y,pw,ph,0);text(c,"⚙ Settings",x+40,y+64,40,Color.WHITE,false);
+   text(c,"Background / Wall",x+40,y+122,28,0xFFB0BEC5,false);
+   btn(c,x+40,y+140,(pw-96)/2,62,"wallvirtual",passthrough?"○ Virtual Wall":"● Virtual Wall");
+   btn(c,x+56+(pw-96)/2,y+140,(pw-96)/2,62,"wallcamera",passthrough?"● Camera World":"○ Camera World");
+   text(c,"Virtual environment",x+40,y+248,28,0xFFB0BEC5,false);
+   String[]envs={"Room","Snow","Sunset","Space","Cinema"};
+   for(int i=0;i<5;i++)btn(c,x+40+i*((pw-80)/5),y+266,(pw-80)/5-10,54,"env"+i,(env==i&&!passthrough?"● ":"")+envs[i]);
+   text(c,"Hand & camera",x+40,y+372,28,0xFFB0BEC5,false);
+   btn(c,x+40,y+390,(pw-112)/3,58,"handmode",twoHands?"● Two Hands":"● One Hand");
+   btn(c,x+56+(pw-112)/3,y+390,(pw-112)/3,58,"camside",useFront?"Camera: FRONT":"Camera: BACK");
+   btn(c,x+72+2*(pw-112)/3,y+390,(pw-112)/3,58,"depthcycle","Tab Depth "+Math.round(depth*100)+"%");
+   btn(c,x+40,y+ph-76,220,54,"sizeplus","Window +");btn(c,x+276,y+ph-76,220,54,"sizeminus","Window −");
+   btn(c,x+512,y+ph-76,220,54,"headcal","◎ Recenter");}
  void calcPanel(Canvas c,int W,int H){float pw=520,ph=430,x=(W-pw)/2+dispWX+worldX(),y=130+dispWY+worldY();glass(c,x,y,pw,ph);
    text(c,calc,x+pw-36,y+70,52,Color.WHITE,true);
    String[]ks={"7","8","9","/","4","5","6","*","1","2","3","-","0","C","=","+"};
@@ -290,6 +381,18 @@ public class MainActivity extends Activity implements SensorEventListener{
    p.setColor(0x5500E5FF);c.drawRoundRect(new RectF(x,y,x+w,y+h),h/2,h/2,p);p.setStyle(Paint.Style.FILL);
    text(c,label,x+w/2,y+h/2+10,Math.min(28,w/6+12),Color.WHITE,true);}
   void action(String id){try{
+   if(id.equals("navhome")){navSel=0;panel=0;}
+   else if(id.equals("navgames")){navSel=1;panel=0;}
+   else if(id.equals("navapps")){navSel=2;panel=7;}
+   else if(id.equals("navlibrary")){navSel=3;panel=8;}
+   else if(id.equals("navstore")){navSel=4;panel=9;}
+   else if(id.equals("navsettings")){navSel=5;panel=10;}
+   else if(id.equals("wallvirtual")){passthrough=false;getSharedPreferences("vr",0).edit().putBoolean("passthrough",false).apply();camMsg="Virtual Wall ON";}
+   else if(id.equals("wallcamera")){passthrough=true;getSharedPreferences("vr",0).edit().putBoolean("passthrough",true).apply();camMsg="Camera World ON - nijer poribesh";}
+   else if(id.equals("handmode")){twoHands=!twoHands;if(!twoHands){hand2X=-1;targetH2X=-1;}getSharedPreferences("vr",0).edit().putBoolean("twoHands",twoHands).apply();camMsg=twoHands?"Two hands":"One hand";}
+   else if(id.startsWith("env")&&id.length()==4){env=Integer.parseInt(id.substring(3));passthrough=false;getSharedPreferences("vr",0).edit().putInt("env",env).putBoolean("passthrough",false).apply();}
+   else if(id.equals("youtube")||id.equals("netflix")||id.equals("spotify")){ensureTabs();String u=id.equals("youtube")?"https://m.youtube.com":id.equals("netflix")?"https://www.netflix.com":"https://open.spotify.com";if(tabs.size()<4)makeTab(u,id);else tabs.get(activeTab).loadUrl(u);panel=6;webBmpAt=0;}
+
    if(id.equals("moveleft")){wx=clamp(wx-90,-420,420);camMsg="Window left";}else if(id.equals("moveright")){wx=clamp(wx+90,-420,420);camMsg="Window right";}else if(id.equals("depthminus")){depth=clamp(depth-0.12f,0.45f,1.15f);camMsg="Depth "+Math.round(depth*100)+"% (kom = aro dure)";}else if(id.equals("depthplus")){depth=clamp(depth+0.12f,0.45f,1.15f);camMsg="Depth "+Math.round(depth*100)+"% (beshi = kache)";}else if(id.equals("sizeminus")){winScale=clamp(winScale-0.15f,0.45f,1.6f);full=false;camMsg="Window size "+Math.round(winScale*100)+"%";}
    else if(id.equals("sizeplus")){winScale=clamp(winScale+0.15f,0.45f,1.6f);camMsg="Window size "+Math.round(winScale*100)+"%";}
    else if(id.equals("fullbtn"))full=!full;
@@ -308,7 +411,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    else if(id.equals("scrollup")){if(activeTab<tabs.size())tabs.get(activeTab).scrollBy(0,-420);webBmpAt=0;}
    else if(id.equals("scrolldown")){if(activeTab<tabs.size())tabs.get(activeTab).scrollBy(0,420);webBmpAt=0;}
    else if(id.equals("webtap")){if(webRect!=null)webTap(clamp((dwellHX-webRect.left)/webRect.width(),0,1),clamp((dwellHY-webRect.top)/webRect.height(),0,1));}
-   else if(id.equals("home"))panel=0;else if(id.equals("calc"))panel=1;else if(id.equals("notes"))panel=2;
+   else if(id.equals("home")){panel=0;navSel=0;}else if(id.equals("calc"))panel=1;else if(id.equals("notes"))panel=2;
    else if(id.equals("search"))panel=3;else if(id.equals("game")){panel=4;score=0;lives=3;blocks.clear();}
    else if(id.equals("cinema")){panel=5;env=4;}
    else if(id.equals("env")){passthrough=false;env=(env+1)%5;if(env==4)panel=5;camMsg="Environment";}

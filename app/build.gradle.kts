@@ -6,8 +6,8 @@ android {
         applicationId = "com.pixelnest.pixelvr"
         minSdk = 29
         targetSdk = 34
-        versionCode = 8
-        versionName = "8.0"
+        versionCode = 9
+        versionName = "9.0"
     }
     signingConfigs {
         create("fixed") {

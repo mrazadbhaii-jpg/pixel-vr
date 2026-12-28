@@ -4,7 +4,7 @@ import android.graphics.*;import android.hardware.Sensor;import android.hardware
 import android.view.*;import android.webkit.*;import com.google.mediapipe.framework.image.*;import com.google.mediapipe.tasks.core.*;import com.google.mediapipe.tasks.vision.core.RunningMode;import com.google.mediapipe.tasks.vision.handlandmarker.*;import com.google.mediapipe.tasks.components.containers.NormalizedLandmark;import java.text.SimpleDateFormat;import java.util.*;
 @SuppressWarnings("deprecation")
 public class MainActivity extends Activity implements SensorEventListener{
- VrView vr;SurfaceView camSurface;volatile boolean surfaceReady=false;volatile long frameCount=0,lastFrameAt=0;int fpsShown=0;long fpsWindowAt=0;int fpsCount=0;android.os.PowerManager.WakeLock wake;android.hardware.Camera cam;android.graphics.SurfaceTexture camTex;SensorManager sm;Sensor gyro;boolean useFront=false;int camOrient=90;volatile Bitmap camBmp=null,handBmp=null;HandLandmarker mp=null;volatile boolean mpReady=false;long lastMpFeed=0,lastMpTs=0;long camBmpAt=0,lastAnalyzeAt=0;int camRetry=0;volatile byte[] pendFrame=null;volatile android.hardware.Camera.Size pendSize=null;volatile boolean frameWorker=false;
+ VrView vr;SurfaceView camSurface;volatile boolean surfaceReady=false;volatile long frameCount=0,lastFrameAt=0;int fpsShown=0;long fpsWindowAt=0;int fpsCount=0;android.os.PowerManager.WakeLock wake;android.hardware.Camera cam;android.graphics.SurfaceTexture camTex;SensorManager sm;Sensor gyro;boolean useFront=false;int camOrient=90;volatile Bitmap camBmp=null;HandLandmarker mp=null;volatile boolean mpReady=false;long lastMpFeed=0,lastMpTs=0;long camBmpAt=0,lastAnalyzeAt=0;int camRetry=0;volatile byte[] pendFrame=null;volatile android.hardware.Camera.Size pendSize=null;volatile boolean frameWorker=false;
  protected void onCreate(Bundle b){super.onCreate(b);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON|WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON|WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED|WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
   try{android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);wake=pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK|android.os.PowerManager.ON_AFTER_RELEASE,"PixelVR:vr");wake.setReferenceCounted(false);}catch(Exception ignored){}
@@ -66,14 +66,14 @@ public class MainActivity extends Activity implements SensorEventListener{
   }catch(Exception e){releaseCamera();vr.camMsg="Camera start hocche... retry";if(camRetry<8){camRetry++;vr.postDelayed(()->startCamera(),900);}}}
  void startFrameWorker(){if(frameWorker)return;frameWorker=true;new Thread(()->{while(frameWorker){try{byte[]d=pendFrame;android.hardware.Camera.Size sz=pendSize;if(d!=null){pendFrame=null;makeCamBmp(d,sz);long n=System.currentTimeMillis();if(n-lastAnalyzeAt>130){lastAnalyzeAt=n;vr.analyze(d,sz);}}else Thread.sleep(12);}catch(Exception ignored){}}}).start();}
  void makeCamBmp(byte[]d,android.hardware.Camera.Size sz){long now=System.currentTimeMillis();if(now-camBmpAt<45||sz==null)return;camBmpAt=now;
-  try{int W=sz.width,H=sz.height,bw=320,bh=Math.max(120,320*H/W);int[]px=new int[bw*bh];int[]hp=new int[bw*bh];
+  try{int W=sz.width,H=sz.height,bw=320,bh=Math.max(120,320*H/W);int[]px=new int[bw*bh];
    for(int y=0;y<bh;y++)for(int x=0;x<bw;x++){int sx=x*W/bw,sy=y*H/bh;int yi=sy*W+sx;int Y=d[yi]&255;
     int uv=W*H+(sy/2)*W+(sx&~1);int V=uv<d.length?(d[uv]&255)-128:0,U=uv+1<d.length?(d[uv+1]&255)-128:0;
     int R=Math.max(0,Math.min(255,(int)(Y+1.402*V))),G=Math.max(0,Math.min(255,(int)(Y-0.344*U-0.714*V))),B=Math.max(0,Math.min(255,(int)(Y+1.772*U)));
-    px[y*bw+x]=0xFF000000|(R<<16)|(G<<8)|B;int Cb=U+128,Cr=V+128;boolean skin=Y>28&&Cb>62&&Cb<145&&Cr>112&&Cr<192&&R>=G-8&&R>B&&(R-Math.min(G,B))>8;hp[y*bw+x]=skin?(0xFF000000|(R<<16)|(G<<8)|B):0;}
+    px[y*bw+x]=0xFF000000|(R<<16)|(G<<8)|B;}
    Bitmap raw=Bitmap.createBitmap(px,bw,bh,Bitmap.Config.ARGB_8888);
    Matrix m=new Matrix();m.postRotate(camOrient);if(useFront)m.postScale(-1,1);
-   camBmp=Bitmap.createBitmap(raw,0,0,bw,bh,m,true);feedMediaPipe(camBmp);Bitmap hraw=Bitmap.createBitmap(hp,bw,bh,Bitmap.Config.ARGB_8888);handBmp=Bitmap.createBitmap(hraw,0,0,bw,bh,m,true);}catch(Exception ignored){}}
+   camBmp=Bitmap.createBitmap(raw,0,0,bw,bh,m,true);feedMediaPipe(camBmp); // v15: NO skin-mask hand cutout - wall/furniture skin-colour tore over panels; real hand already visible in live camera, clean cursor dot only}catch(Exception ignored){}}
  // browser tabs (real WebView, drawn into floating window)
  java.util.ArrayList<WebView>tabs=new java.util.ArrayList<>();java.util.ArrayList<String>tabTitles=new java.util.ArrayList<>();int activeTab=0;Bitmap webBmp=null;long webBmpAt=0;
  WebView makeTab(String url,String title){WebView w=new WebView(this);w.setLayerType(View.LAYER_TYPE_SOFTWARE,null);WebSettings ws=w.getSettings();ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(true);ws.setLoadWithOverviewMode(true);ws.setUseWideViewPort(true);ws.setBuiltInZoomControls(true);ws.setDisplayZoomControls(false);w.setWebViewClient(new WebViewClient());w.measure(View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(560,View.MeasureSpec.EXACTLY));w.layout(0,0,1000,560);w.loadUrl(url);tabs.add(w);tabTitles.add(title);activeTab=tabs.size()-1;webBmp=null;return w;}
@@ -100,7 +100,7 @@ public class MainActivity extends Activity implements SensorEventListener{
   int env=4,panel=0; //0 home 1 calc 2 notes 3 search 4 game 5 cinema
   boolean stereo=false,running=true,playing=true,camGranted=false,passthrough=true,full=false,twoHands=true;int navSel=0;float hand2X=-1,hand2Y=-1,targetH2X=-1,targetH2Y=-1;long lastHand2At=0;float winScale=1f,pinchDist=0;int clip=0;float lookX,lookY,gyroX,gyroY,wx,wy;
   float headX=0.5f,headY=0.45f,headCX=0.5f,headCY=0.45f,headSens=1.2f,eyeShift=0;byte[]prevFrame=null;Bitmap[]envImgs=new Bitmap[5];RectF webRect=null;float dwellHX,dwellHY;
-  float handX=-1,handY=-1,targetHX=-1,targetHY=-1,dispWX=0,dispWY=0,gyroCX=0,gyroCY=0;boolean gyroInit=false;float handSX=-1,handSY=-1,handArea=0,baseArea=0,depth=0.42f,camPanX=0,camPanY=0,panTX=0,panTY=0,pinchShape=0;int[]prevLuma=null;float dotGap=90,pinchAmt=0;long dwellStart=0,lastHandAt=0,pinchAt=0;boolean pinched=false,pinchFired=false;float pinchStartWX,pinchStartWY,pinchStartHX,pinchStartHY;String dwellId="",camMsg="Hand: show hand to camera";
+  float handX=-1,handY=-1,targetHX=-1,targetHY=-1,dispWX=0,dispWY=0,gyroCX=0,gyroCY=0;boolean gyroInit=false;float handSX=-1,handSY=-1,handArea=0,baseArea=0,depth=0.80f,camPanX=0,camPanY=0,panTX=0,panTY=0,pinchShape=0;int[]prevLuma=null;float dotGap=90,pinchAmt=0;long dwellStart=0,lastHandAt=0,pinchAt=0;boolean pinched=false,pinchFired=false;float pinchStartWX,pinchStartWY,pinchStartHX,pinchStartHY;String dwellId="",camMsg="Hand: show hand to camera";
   String calc="0",note="",query="";double acc=0;String op="";
   int score=0,lives=3;long lastSpawn=0,frame=0;float downX,downY,lastTX,lastTY;boolean grabbing=false;float grabDX,grabDY;
   Random rnd=new Random();
@@ -256,7 +256,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    else text(c,camMsg,W/2,H-26,22,0xDDFFFFFF,true);
    if(panel==4){topBar(c,W,H);game(c,W,H);}
    else{ // FAR 3D screens: virtual 1600x760 stage scaled down, room visible all around, hand overlay drawn after (front)
-    float VW=1600,VH=760;trS=Math.min(W/VW,H/VH)*(0.36f+depth*0.42f);
+    float VW=1600,VH=760;trS=Math.min(W/VW,H/VH)*(0.60f+depth*0.42f); // v15 panels readable size, room still visible at edges
     trX=(W-VW*trS)/2;trY=(H-VH*trS)/2;
     c.save();c.translate(trX,trY);c.scale(trS,trS);
     if(panel!=0)topBar(c,(int)VW,(int)VH);
@@ -266,9 +266,8 @@ public class MainActivity extends Activity implements SensorEventListener{
     else if(panel==8)libraryPanel(c,(int)VW,(int)VH);else if(panel==9)storePanel(c,(int)VW,(int)VH);
     else if(panel==10)settingsPanel(c,(int)VW,(int)VH);else cinema(c,(int)VW,(int)VH);
     c.restore();trS=1;trX=0;trY=0;}
-   drawHandOverlay(c,W,H);drawHand(c,W,H);
+   drawHand(c,W,H); // clean cursor only, no cutout overlay
   }
-  void drawHandOverlay(Canvas c,int W,int H){Bitmap hb=handBmp;if(hb==null||!passthrough)return;
    float sc=Math.max((float)W/hb.getWidth(),(float)H/hb.getHeight())*1.05f;float iw=hb.getWidth()*sc,ih=hb.getHeight()*sc;
    RectF dst=new RectF((W-iw)/2,(H-ih)/2,(W+iw)/2,(H+ih)/2);Paint fp=new Paint(Paint.FILTER_BITMAP_FLAG);
    if((handX>=0&&System.currentTimeMillis()-lastHandAt<1800)||(hand2X>=0&&System.currentTimeMillis()-lastHand2At<1800))c.drawBitmap(hb,null,dst,fp);}
@@ -532,7 +531,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    else if(id.equals("search"))panel=3;else if(id.equals("game")){panel=4;score=0;lives=3;blocks.clear();}
    else if(id.equals("cinema")){panel=5;env=4;}
    else if(id.equals("env")){passthrough=false;camSurface.setVisibility(View.INVISIBLE);env=(env+1)%5;if(env==4)panel=5;camMsg="Environment";}
-   else if(id.equals("depthcycle")){depth=depth<0.5f?0.55f:depth<0.68f?0.78f:depth<0.95f?1.0f:0.42f;camMsg="Tab depth "+Math.round(depth*100)+"% - kom = aro pichone";}
+   else if(id.equals("depthcycle")){depth=depth<0.65f?0.80f:depth<0.9f?1.0f:0.5f;camMsg="Tab depth "+Math.round(depth*100)+"% - kom = aro pichone";}
    else if(id.equals("play"))playing=!playing;
    else if(id.equals("clip"))clip=(clip+1)%3;
    else if(id.equals("bsp")){if(panel==3&&query.length()>0)query=query.substring(0,query.length()-1);

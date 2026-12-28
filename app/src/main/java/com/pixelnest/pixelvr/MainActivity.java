@@ -4,12 +4,17 @@ import android.graphics.*;import android.hardware.Sensor;import android.hardware
 import android.view.*;import android.webkit.*;import com.google.mediapipe.framework.image.*;import com.google.mediapipe.tasks.core.*;import com.google.mediapipe.tasks.vision.core.RunningMode;import com.google.mediapipe.tasks.vision.handlandmarker.*;import com.google.mediapipe.tasks.components.containers.NormalizedLandmark;import java.text.SimpleDateFormat;import java.util.*;
 @SuppressWarnings("deprecation")
 public class MainActivity extends Activity implements SensorEventListener{
- VrView vr;android.os.PowerManager.WakeLock wake;android.hardware.Camera cam;android.graphics.SurfaceTexture camTex;SensorManager sm;Sensor gyro;boolean useFront=false;int camOrient=90;volatile Bitmap camBmp=null,handBmp=null;HandLandmarker mp=null;volatile boolean mpReady=false;long lastMpFeed=0,lastMpTs=0;long camBmpAt=0,lastAnalyzeAt=0;int camRetry=0;volatile byte[] pendFrame=null;volatile android.hardware.Camera.Size pendSize=null;volatile boolean frameWorker=false;
+ VrView vr;SurfaceView camSurface;volatile boolean surfaceReady=false;volatile long frameCount=0,lastFrameAt=0;int fpsShown=0;long fpsWindowAt=0;int fpsCount=0;android.os.PowerManager.WakeLock wake;android.hardware.Camera cam;android.graphics.SurfaceTexture camTex;SensorManager sm;Sensor gyro;boolean useFront=false;int camOrient=90;volatile Bitmap camBmp=null,handBmp=null;HandLandmarker mp=null;volatile boolean mpReady=false;long lastMpFeed=0,lastMpTs=0;long camBmpAt=0,lastAnalyzeAt=0;int camRetry=0;volatile byte[] pendFrame=null;volatile android.hardware.Camera.Size pendSize=null;volatile boolean frameWorker=false;
  protected void onCreate(Bundle b){super.onCreate(b);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON|WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON|WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED|WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
   try{android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);wake=pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK|android.os.PowerManager.ON_AFTER_RELEASE,"PixelVR:vr");wake.setReferenceCounted(false);}catch(Exception ignored){}
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
   FrameLayout root=new FrameLayout(this);
+  camSurface=new SurfaceView(this);camSurface.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));root.addView(camSurface);
+  camSurface.getHolder().addCallback(new SurfaceHolder.Callback(){
+   public void surfaceCreated(SurfaceHolder h){surfaceReady=true;if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)startCamera();}
+   public void surfaceChanged(SurfaceHolder h,int f,int w,int hh){surfaceReady=true;if(cam==null&&checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)startCamera();}
+   public void surfaceDestroyed(SurfaceHolder h){surfaceReady=false;releaseCamera();}});
   vr=new VrView(this);vr.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));root.addView(vr);
   setContentView(root);
   sm=(SensorManager)getSystemService(SENSOR_SERVICE);if(sm!=null)gyro=sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
@@ -21,17 +26,17 @@ public class MainActivity extends Activity implements SensorEventListener{
     .setRunningMode(RunningMode.LIVE_STREAM).setNumHands(2)
     .setMinHandDetectionConfidence(0.45f).setMinHandPresenceConfidence(0.45f).setMinTrackingConfidence(0.45f)
     .setResultListener((res,img)->{try{vr.onMpResult(res);}catch(Exception ignored){}})
-    .setErrorListener(e->{mpReady=false;}).build();
+    .setErrorListener(e->{}).build(); // one bad frame must not kill hand tracking forever
    mp=HandLandmarker.createFromOptions(this,o);mpReady=true;vr.camMsg="MediaPipe hand tracking ON - back camera-te haat dekhan";
   }catch(Exception e){mpReady=false;}}).start();}
  void feedMediaPipe(Bitmap b){if(!mpReady||mp==null||b==null)return;long now=System.currentTimeMillis();
-  if(now-lastMpFeed<65)return;lastMpFeed=now;
+  if(now-lastMpFeed<90)return;lastMpFeed=now;
   try{long ts=android.os.SystemClock.uptimeMillis();if(ts<=lastMpTs)ts=lastMpTs+1;lastMpTs=ts;
    mp.detectAsync(new BitmapImageBuilder(b).build(),ts);}catch(Exception ignored){}}
  void askCamera(){if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){vr.camGranted=false;vr.camMsg="Camera permission: ALLOW chap din";requestPermissions(new String[]{Manifest.permission.CAMERA},7);}else{vr.camGranted=true;camRetry=0;startCamera();}}
  public void onRequestPermissionsResult(int r,String[]p,int[]g){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED){vr.camGranted=true;vr.camMsg="Camera ON - haat dekhan";startCamera();}else vr.camMsg="Permission na dile haat tracking hobe na - ALLOW button chap din";}
  void releaseCamera(){try{if(cam!=null){cam.setPreviewCallback(null);try{cam.stopPreview();}catch(Exception ignored){}cam.release();}}catch(Exception ignored){}cam=null;}
- synchronized void startCamera(){if(cam!=null)return;if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){vr.camGranted=false;return;}vr.camGranted=true;
+ synchronized void startCamera(){if(cam!=null||!surfaceReady)return;if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){vr.camGranted=false;return;}vr.camGranted=true;
   try{int id=-1,fallback=0;
    for(int i=0;i<android.hardware.Camera.getNumberOfCameras();i++){android.hardware.Camera.CameraInfo ci=new android.hardware.Camera.CameraInfo();android.hardware.Camera.getCameraInfo(i,ci);
     int want=useFront?android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT:android.hardware.Camera.CameraInfo.CAMERA_FACING_BACK;
@@ -49,14 +54,17 @@ public class MainActivity extends Activity implements SensorEventListener{
    int rot=getWindowManager().getDefaultDisplay().getRotation();int deg=rot==Surface.ROTATION_90?90:rot==Surface.ROTATION_180?180:rot==Surface.ROTATION_270?270:0;
    int orient=useFront?(info.orientation+deg)%360:(info.orientation-deg+360)%360;
    camOrient=orient;cam.setDisplayOrientation(orient);
-   camTex=new android.graphics.SurfaceTexture(0);cam.setPreviewTexture(camTex);
+   cam.setPreviewDisplay(camSurface.getHolder()); // REAL surface consumes frames; dummy SurfaceTexture(0) stalls preview -> frozen photo (v10-v13 bug)
    android.hardware.Camera.Size psz=pr.getPreviewSize();int bufLen=psz.width*psz.height*3/2;
    for(int i=0;i<3;i++)cam.addCallbackBuffer(new byte[bufLen]);
-   cam.setPreviewCallbackWithBuffer((data,c)->{try{pendSize=c.getParameters().getPreviewSize();pendFrame=data.clone();}catch(Exception ignored){}try{c.addCallbackBuffer(data);}catch(Exception ignored){}});
+   cam.setPreviewCallbackWithBuffer((data,c)->{frameCount++;lastFrameAt=System.currentTimeMillis();fpsCount++;
+    if(lastFrameAt-fpsWindowAt>=1000){fpsShown=fpsCount;fpsCount=0;fpsWindowAt=lastFrameAt;}
+    try{if(pendFrame==null){pendSize=c.getParameters().getPreviewSize();pendFrame=data.clone();}}catch(Exception ignored){}
+    try{c.addCallbackBuffer(data);}catch(Exception ignored){}});
    startFrameWorker();
    cam.startPreview();vr.camMsg=(useFront?"Front":"Back")+" camera ON - baire haat dekhan, button-e dhore rakhun = tap";
   }catch(Exception e){releaseCamera();vr.camMsg="Camera start hocche... retry";if(camRetry<8){camRetry++;vr.postDelayed(()->startCamera(),900);}}}
- void startFrameWorker(){if(frameWorker)return;frameWorker=true;new Thread(()->{while(frameWorker){try{byte[]d=pendFrame;android.hardware.Camera.Size sz=pendSize;if(d!=null){pendFrame=null;makeCamBmp(d,sz);long n=System.currentTimeMillis();if(n-lastAnalyzeAt>90){lastAnalyzeAt=n;vr.analyze(d,sz);}}else Thread.sleep(12);}catch(Exception ignored){}}}).start();}
+ void startFrameWorker(){if(frameWorker)return;frameWorker=true;new Thread(()->{while(frameWorker){try{byte[]d=pendFrame;android.hardware.Camera.Size sz=pendSize;if(d!=null){pendFrame=null;makeCamBmp(d,sz);long n=System.currentTimeMillis();if(n-lastAnalyzeAt>130){lastAnalyzeAt=n;vr.analyze(d,sz);}}else Thread.sleep(12);}catch(Exception ignored){}}}).start();}
  void makeCamBmp(byte[]d,android.hardware.Camera.Size sz){long now=System.currentTimeMillis();if(now-camBmpAt<45||sz==null)return;camBmpAt=now;
   try{int W=sz.width,H=sz.height,bw=320,bh=Math.max(120,320*H/W);int[]px=new int[bw*bh];int[]hp=new int[bw*bh];
    for(int y=0;y<bh;y++)for(int x=0;x<bw;x++){int sx=x*W/bw,sy=y*H/bh;int yi=sy*W+sx;int Y=d[yi]&255;
@@ -96,7 +104,7 @@ public class MainActivity extends Activity implements SensorEventListener{
   String calc="0",note="",query="";double acc=0;String op="";
   int score=0,lives=3;long lastSpawn=0,frame=0;float downX,downY,lastTX,lastTY;boolean grabbing=false;float grabDX,grabDY;
   Random rnd=new Random();
-  void loop(){if(running){try{frame++;update();invalidate();}catch(Exception ignored){}postDelayed(()->loop(),33);}} // 20fps battery save
+  boolean loopOn=false;void loop(){if(loopOn)return;loopOn=true;loopTick();}void loopTick(){if(running){try{frame++;update();invalidate();}catch(Exception ignored){}postDelayed(()->loopTick(),33);}else loopOn=false;}
   VrView(Context c){super(c);setBackgroundColor(Color.TRANSPARENT);env=getSharedPreferences("vr",0).getInt("env",2);passthrough=true;getSharedPreferences("vr",0).edit().putBoolean("passthrough",true).apply(); // v8: camera passthrough is default, no virtual walltwoHands=getSharedPreferences("vr",0).getBoolean("twoHands",true);note=getSharedPreferences("vr",0).getString("note","");headSens=getSharedPreferences("vr",0).getFloat("headSens",1.2f);
    String[]names={"env_room.jpg","env_snow.jpg","env_sunset.jpg","env_space.jpg","env_cinema.jpg"};
    for(int i=0;i<5;i++)try{envImgs[i]=BitmapFactory.decodeStream(c.getAssets().open(names[i]));}catch(Exception ignored){}}
@@ -236,10 +244,10 @@ public class MainActivity extends Activity implements SensorEventListener{
   protected void onDraw(Canvas c){super.onDraw(c);btns.clear();try{drawAll(c);}catch(Exception ignored){}}
   void drawAll(Canvas c){eyeShift=0;scene(c,getWidth(),getHeight());}
   void scene(Canvas c,int W,int H){float ox=lookX,oy=lookY;
-   if(passthrough){Bitmap cb=camBmp;
-    if(cb!=null){float sc=Math.max((float)W/cb.getWidth(),(float)H/cb.getHeight())*1.05f;float iw=cb.getWidth()*sc,ih=cb.getHeight()*sc;
-     c.drawBitmap(cb,null,new RectF((W-iw)/2,(H-ih)/2,(W+iw)/2,(H+ih)/2),p);p.setColor(0x22000000);c.drawRect(0,0,W,H,p);}
-    else{p.setColor(0xFF05070F);c.drawRect(0,0,W,H,p);text(c,camGranted?"CAMERA STARTING...":"CAMERA OFF",W/2,H/2,44,0xFF00E5FF,true);}}
+   if(passthrough){ // live camera is the SurfaceView BEHIND this transparent view (realtime hardware preview)
+    if(cam==null){p.setColor(0xFF05070F);c.drawRect(0,0,W,H,p);text(c,camGranted?"CAMERA STARTING...":"CAMERA OFF",W/2,H/2,44,0xFF00E5FF,true);}
+    else{p.setColor(0x18000000);c.drawRect(0,0,W,H,p);
+     text(c,"CAM LIVE "+fpsShown+"fps",W-16,34,20,0xFF69F0AE,true);}}
    else drawEnv(c,W,H,ox,oy);
    // curved vignette = 3D depth feel
    p.setShader(new RadialGradient(W/2f,H/2f,Math.max(W,H)*0.72f,0x00000000,0x66000000,Shader.TileMode.CLAMP));
@@ -496,16 +504,16 @@ public class MainActivity extends Activity implements SensorEventListener{
    else if(id.equals("navlibrary")){navSel=3;panel=8;}
    else if(id.equals("navstore")){navSel=4;panel=9;}
    else if(id.equals("navsettings")){navSel=5;panel=10;}
-   else if(id.equals("wallvirtual")){passthrough=false;getSharedPreferences("vr",0).edit().putBoolean("passthrough",false).apply();camMsg="Virtual Wall ON";}
-   else if(id.equals("wallcamera")){passthrough=true;getSharedPreferences("vr",0).edit().putBoolean("passthrough",true).apply();camMsg="Camera World ON - nijer poribesh";}
+   else if(id.equals("wallvirtual")){passthrough=false;camSurface.setVisibility(View.INVISIBLE);getSharedPreferences("vr",0).edit().putBoolean("passthrough",false).apply();camMsg="Virtual Wall ON";}
+   else if(id.equals("wallcamera")){passthrough=true;camSurface.setVisibility(View.VISIBLE);if(cam==null)startCamera();getSharedPreferences("vr",0).edit().putBoolean("passthrough",true).apply();camMsg="Camera World ON - nijer poribesh";}
    else if(id.equals("handmode")){twoHands=!twoHands;if(!twoHands){hand2X=-1;targetH2X=-1;}getSharedPreferences("vr",0).edit().putBoolean("twoHands",twoHands).apply();camMsg=twoHands?"Two hands":"One hand";}
-   else if(id.startsWith("env")&&id.length()==4){env=Integer.parseInt(id.substring(3));passthrough=false;getSharedPreferences("vr",0).edit().putInt("env",env).putBoolean("passthrough",false).apply();}
+   else if(id.startsWith("env")&&id.length()==4){env=Integer.parseInt(id.substring(3));passthrough=false;camSurface.setVisibility(View.INVISIBLE);getSharedPreferences("vr",0).edit().putInt("env",env).putBoolean("passthrough",false).apply();}
    else if(id.equals("youtube")||id.equals("netflix")||id.equals("spotify")){ensureTabs();String u=id.equals("youtube")?"https://m.youtube.com":id.equals("netflix")?"https://www.netflix.com":"https://open.spotify.com";if(tabs.size()<4)makeTab(u,id);else tabs.get(activeTab).loadUrl(u);panel=6;webBmpAt=0;}
 
    if(id.equals("moveleft")){wx=clamp(wx-90,-420,420);camMsg="Window left";}else if(id.equals("moveright")){wx=clamp(wx+90,-420,420);camMsg="Window right";}else if(id.equals("depthminus")){depth=clamp(depth-0.12f,0.45f,1.15f);camMsg="Depth "+Math.round(depth*100)+"% (kom = aro dure)";}else if(id.equals("depthplus")){depth=clamp(depth+0.12f,0.45f,1.15f);camMsg="Depth "+Math.round(depth*100)+"% (beshi = kache)";}else if(id.equals("sizeminus")){winScale=clamp(winScale-0.15f,0.45f,1.6f);full=false;camMsg="Window size "+Math.round(winScale*100)+"%";}
    else if(id.equals("sizeplus")){winScale=clamp(winScale+0.15f,0.45f,1.6f);camMsg="Window size "+Math.round(winScale*100)+"%";}
    else if(id.equals("fullbtn"))full=!full;
-   else if(id.equals("realbtn"))passthrough=!passthrough;
+   else if(id.equals("realbtn")){passthrough=!passthrough;camSurface.setVisibility(passthrough?View.VISIBLE:View.INVISIBLE);if(passthrough&&cam==null)startCamera();}
    else if(id.equals("camside")){useFront=!useFront;handX=-1;baseArea=0;releaseCamera();startCamera();}
    else if(id.equals("camperm"))askCamera();
    else if(id.equals("headminus")){headSens=clamp(headSens-0.2f,0.4f,2.6f);getSharedPreferences("vr",0).edit().putFloat("headSens",headSens).apply();camMsg="Head sensitivity "+String.format(Locale.US,"%.1f",headSens);}
@@ -523,7 +531,7 @@ public class MainActivity extends Activity implements SensorEventListener{
    else if(id.equals("home")){panel=0;navSel=0;}else if(id.equals("calc"))panel=1;else if(id.equals("notes"))panel=2;
    else if(id.equals("search"))panel=3;else if(id.equals("game")){panel=4;score=0;lives=3;blocks.clear();}
    else if(id.equals("cinema")){panel=5;env=4;}
-   else if(id.equals("env")){passthrough=false;env=(env+1)%5;if(env==4)panel=5;camMsg="Environment";}
+   else if(id.equals("env")){passthrough=false;camSurface.setVisibility(View.INVISIBLE);env=(env+1)%5;if(env==4)panel=5;camMsg="Environment";}
    else if(id.equals("depthcycle")){depth=depth<0.5f?0.55f:depth<0.68f?0.78f:depth<0.95f?1.0f:0.42f;camMsg="Tab depth "+Math.round(depth*100)+"% - kom = aro pichone";}
    else if(id.equals("play"))playing=!playing;
    else if(id.equals("clip"))clip=(clip+1)%3;

@@ -6,8 +6,8 @@ android {
         applicationId = "com.pixelnest.pixelvr"
         minSdk = 29
         targetSdk = 34
-        versionCode = 13
-        versionName = "13.0"
+        versionCode = 14
+        versionName = "14.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     signingConfigs {

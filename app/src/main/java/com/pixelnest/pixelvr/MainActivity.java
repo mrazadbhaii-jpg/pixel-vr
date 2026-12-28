@@ -16,7 +16,7 @@ public class MainActivity extends Activity implements SensorEventListener{
   else startCamera();
  }
  public void onRequestPermissionsResult(int r,String[]p,int[]g){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)startCamera();}
- void startCamera(){try{int id=0;for(int i=0;i<android.hardware.Camera.getNumberOfCameras();i++){android.hardware.Camera.CameraInfo ci=new android.hardware.Camera.CameraInfo();Camera.getCameraInfo(i,ci);if(ci.facing==android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT)id=i;}
+ void startCamera(){try{int id=0;for(int i=0;i<android.hardware.Camera.getNumberOfCameras();i++){android.hardware.Camera.CameraInfo ci=new android.hardware.Camera.CameraInfo();android.hardware.Camera.getCameraInfo(i,ci);if(ci.facing==android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT)id=i;}
   cam=android.hardware.Camera.open(id);android.hardware.Camera.Parameters pr=cam.getParameters();android.hardware.Camera.Size best=null;
   for(android.hardware.Camera.Size s:pr.getSupportedPreviewSizes())if(s.width<=640&&(best==null||s.width>best.width))best=s;
   if(best!=null)pr.setPreviewSize(best.width,best.height);cam.setParameters(pr);cam.setDisplayOrientation(90);

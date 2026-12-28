@@ -268,9 +268,6 @@ public class MainActivity extends Activity implements SensorEventListener{
     c.restore();trS=1;trX=0;trY=0;}
    drawHand(c,W,H); // clean cursor only, no cutout overlay
   }
-   float sc=Math.max((float)W/hb.getWidth(),(float)H/hb.getHeight())*1.05f;float iw=hb.getWidth()*sc,ih=hb.getHeight()*sc;
-   RectF dst=new RectF((W-iw)/2,(H-ih)/2,(W+iw)/2,(H+ih)/2);Paint fp=new Paint(Paint.FILTER_BITMAP_FLAG);
-   if((handX>=0&&System.currentTimeMillis()-lastHandAt<1800)||(hand2X>=0&&System.currentTimeMillis()-lastHand2At<1800))c.drawBitmap(hb,null,dst,fp);}
   void drawHand(Canvas c,int W,int H){ // ONE dot, FRONT layer (big parallax), tabs behind
    if(handX<0)return;float hx=handX*W+eyeShift*1.7f,hy=handY*H;
    float pr=0;if(!dwellId.isEmpty())pr=Math.min(1,(System.currentTimeMillis()-dwellStart)/600f);

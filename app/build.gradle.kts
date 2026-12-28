@@ -6,8 +6,8 @@ android {
         applicationId = "com.pixelnest.pixelvr"
         minSdk = 29
         targetSdk = 34
-        versionCode = 12
-        versionName = "12.0-phase1"
+        versionCode = 13
+        versionName = "13.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     signingConfigs {
@@ -27,4 +27,4 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-dependencies { }
+dependencies { implementation("com.google.mediapipe:tasks-vision:0.10.14") }

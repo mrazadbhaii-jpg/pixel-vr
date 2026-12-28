@@ -26,9 +26,9 @@ jobs:
           ./gradlew assembleDebug assembleRelease --stacktrace --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: PixelVR-v1-debug
+          name: PixelVR-phase1-v12-debug
           path: app/build/outputs/apk/debug/*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: PixelVR-v1-release
+          name: PixelVR-phase1-v12-release
           path: app/build/outputs/apk/release/*.apk

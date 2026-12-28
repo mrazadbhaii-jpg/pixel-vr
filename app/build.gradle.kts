@@ -1,4 +1,4 @@
-plugins { id("com.android.application") }
+plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.pixelnest.pixelvr"
     compileSdk = 34
@@ -6,8 +6,8 @@ android {
         applicationId = "com.pixelnest.pixelvr"
         minSdk = 29
         targetSdk = 34
-        versionCode = 11
-        versionName = "11.0"
+        versionCode = 12
+        versionName = "12.0-phase1"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     signingConfigs {
@@ -24,6 +24,7 @@ android {
         release { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")); signingConfig = signingConfigs.getByName("fixed") }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
 }
 
-dependencies { implementation("com.google.mediapipe:tasks-vision:0.10.14") }
+dependencies { }

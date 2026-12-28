@@ -109,8 +109,8 @@ public class MainActivity extends Activity implements SensorEventListener{
     float fx=(sx2/Math.max(1,sw))/GW,fy=(sy2/Math.max(1,sw))/GH;
     float[]sc=toScreen(fx,fy);float cx=clamp(sc[0],0.02f,0.98f),cy=clamp(sc[1],0.02f,0.98f);
     if(targetHX<0||System.currentTimeMillis()-lastHandAt>2000){targetHX=handX=cx;targetHY=handY=cy;}
-    else{float d=(float)Math.hypot(cx-targetHX,cy-targetHY);
-     if(d>0.012f){targetHX+=(cx-targetHX)*0.35f;targetHY+=(cy-targetHY)*0.35f;}} // deadzone+lowpass: no jitter
+    else{float dd=(float)Math.hypot(cx-targetHX,cy-targetHY);
+     if(dd>0.012f){targetHX+=(cx-targetHX)*0.35f;targetHY+=(cy-targetHY)*0.35f;}} // deadzone+lowpass: no jitter
     handArea=handArea==0?best:handArea*0.7f+best*0.3f;if(baseArea==0)baseArea=best;
     if(!pinched)baseArea=baseArea*0.998f+best*0.002f;
     lastHandAt=System.currentTimeMillis();
@@ -282,8 +282,8 @@ public class MainActivity extends Activity implements SensorEventListener{
    c.drawText(s,x,y,p);p.setTextAlign(Paint.Align.LEFT);p.setFakeBoldText(false);}
   void btn(Canvas c,float x,float y,float w,float h,String id,String label){
    if(h<=0)return;btns.add(new Btn(x,y,w,h,id,label));p.setColor(0xCC1E2A38);
-   c.drawRoundRect(new RectF(x,y,x+w,y+h),h/2,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
-   p.setColor(0x5500E5FF);c.drawRoundRect(new RectF(x,y,x+w,y+h),h/2,p);p.setStyle(Paint.Style.FILL);
+   c.drawRoundRect(new RectF(x,y,x+w,y+h),h/2,h/2,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
+   p.setColor(0x5500E5FF);c.drawRoundRect(new RectF(x,y,x+w,y+h),h/2,h/2,p);p.setStyle(Paint.Style.FILL);
    text(c,label,x+w/2,y+h/2+10,Math.min(28,w/6+12),Color.WHITE,true);}
   void action(String id){try{
    if(id.equals("moveleft")){wx=clamp(wx-90,-420,420);camMsg="Window left";}else if(id.equals("moveright")){wx=clamp(wx+90,-420,420);camMsg="Window right";}else if(id.equals("depthminus")){depth=clamp(depth-0.12f,0.45f,1.15f);camMsg="Depth "+Math.round(depth*100)+"% (kom = aro dure)";}else if(id.equals("depthplus")){depth=clamp(depth+0.12f,0.45f,1.15f);camMsg="Depth "+Math.round(depth*100)+"% (beshi = kache)";}else if(id.equals("sizeminus")){winScale=clamp(winScale-0.15f,0.45f,1.6f);full=false;camMsg="Window size "+Math.round(winScale*100)+"%";}
